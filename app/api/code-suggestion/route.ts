@@ -78,15 +78,25 @@ function analyzeCodeContext(
   fileName?: string,
 ): CodeContext {
   const lines = content.split("\n");
-  const currentLine = lines[line] || "";
+  const currentLine = lines[line - 1] || "";
 
   // Get surrounding context (10 lines before and after)
   const contextRadius = 10;
-  const startLine = Math.max(0, line - contextRadius);
-  const endLine = Math.min(lines.length, line + contextRadius);
+  const lineIndex = line - 1;
 
-  const beforeContext = lines.slice(startLine, line).join("\n");
-  const afterContext = lines.slice(line + 1, endLine).join("\n");
+const startLine = Math.max(0, lineIndex - contextRadius);
+const endLine = Math.min(
+  lines.length,
+  lineIndex + contextRadius + 1
+);
+
+  const beforeContext = lines
+  .slice(startLine, lineIndex)
+  .join("\n");
+
+const afterContext = lines
+  .slice(lineIndex + 1, endLine)
+  .join("\n");
 
   // Detect language and framework
   const language = detectLanguage(content, fileName);
@@ -115,72 +125,113 @@ function analyzeCodeContext(
 /**
  * Build AI prompt based on context
  */
-function buildPrompt(context: CodeContext, suggestionType: string): string {
-  return `You are an expert code completion assistant. Generate a ${suggestionType} suggestion.
+
+function buildPrompt(
+  context: CodeContext,
+  suggestionType: string
+): string {
+  const cursorColumn = Math.max(
+    0,
+    context.cursorPosition.column - 1
+  );
+
+  const beforeCursor = context.currentLine.substring(
+    0,
+    cursorColumn
+  );
+
+  const afterCursor = context.currentLine.substring(
+    cursorColumn
+  );
+
+  return `You are an expert AI code completion assistant.
+
+Generate a ${suggestionType} suggestion.
 
 Language: ${context.language}
 Framework: ${context.framework}
 
-Context:
+Code before cursor:
 ${context.beforeContext}
-${context.currentLine.substring(0, context.cursorPosition.column)}|CURSOR|${context.currentLine.substring(context.cursorPosition.column)}
+${beforeCursor}
+
+Code after cursor:
+${afterCursor}
 ${context.afterContext}
 
-Analysis:
-- In Function: ${context.isInFunction}
-- In Class: ${context.isInClass}
-- After Comment: ${context.isAfterComment}
-- Incomplete Patterns: ${context.incompletePatterns.join(", ") || "None"}
-
 Instructions:
-1. Provide only the code that should be inserted at the cursor
-2. Maintain proper indentation and style
-3. Follow ${context.language} best practices
-4. Make the suggestion contextually appropriate
+1. Return only the code that should be inserted at the cursor.
+2. Do not repeat code that already exists before the cursor.
+3. Do not repeat code that already exists after the cursor.
+4. Do not generate unrelated code.
+5. Do not return explanations or Markdown code fences.
+6. Follow the existing programming language and coding style.
+7. Keep the suggestion short and relevant.
+8. Avoid repeating the same statements.
+9. If no useful completion is possible, return an empty response.
 
-Generate suggestion:`;
+Generate only the missing code:`;
 }
 
 /**
  * Generate suggestion using AI service
  */
-async function generateSuggestion(prompt: string): Promise<string> {
+
+async function generateSuggestion(
+  prompt: string
+): Promise<string> {
   try {
-    // Replace this with your actual AI service call
-    const response = await fetch("http://localhost:11434/api/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "codellama:latest",
-        prompt,
-        stream: false,
-        options: {
-          temperature: 0.7,
-          num_predict: 300,
+    const response = await fetch(
+      "http://localhost:11434/api/generate",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
         },
-      }),
-    });
+        body: JSON.stringify({
+          model: "codellama:latest",
+          prompt,
+          stream: false,
+          options: {
+            temperature: 0.2,
+            num_predict: 100,
+          },
+        }),
+      }
+    );
 
     if (!response.ok) {
-      throw new Error(`AI service error: ${response.statusText}`);
+      throw new Error(
+        `AI service error: ${response.status}`
+      );
     }
 
     const data = await response.json();
-    let suggestion = data.response;
 
-    // Clean up the suggestion
-    if (suggestion.includes("```")) {
-      const codeMatch = suggestion.match(/```[\w]*\n?([\s\S]*?)```/);
-      suggestion = codeMatch ? codeMatch[1].trim() : suggestion;
+    let suggestion =
+      typeof data.response === "string"
+        ? data.response
+        : "";
+
+    // Remove Markdown code fences
+    suggestion = suggestion
+      .replace(/^```[\w]*\s*/i, "")
+      .replace(/\s*```$/i, "");
+
+    // Remove cursor markers
+    suggestion = suggestion
+      .replace(/\|CURSOR\|/g, "")
+      .trim();
+
+    // Return empty if AI gives no useful code
+    if (!suggestion) {
+      return "";
     }
-
-    // Remove cursor markers if present
-    suggestion = suggestion.replace(/\|CURSOR\|/g, "").trim();
 
     return suggestion;
   } catch (error) {
     console.error("AI generation error:", error);
-    return "// AI suggestion unavailable";
+    return "";
   }
 }
 

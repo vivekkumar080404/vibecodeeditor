@@ -1,5 +1,5 @@
 import type { Monaco } from "@monaco-editor/react";
-
+import type { editor } from "monaco-editor";
 export const getEditorLanguage = (fileExtension: string): string => {
   const extension = fileExtension.toLowerCase();
   const languageMap: Record<string, string> = {
@@ -309,13 +309,13 @@ export const defaultEditorOptions = {
   // Selection
   multiCursorModifier: "ctrlCmd",
   selectionHighlight: true,
-  occurrencesHighlight: true,
+  occurrencesHighlight: "singleFile",
   
   // Suggestions
   suggestOnTriggerCharacters: true,
   acceptSuggestionOnEnter: "on",
   tabCompletion: "on",
-  wordBasedSuggestions: true,
+  wordBasedSuggestions: "allDocuments",
   quickSuggestions: {
     other: true,
     comments: false,
@@ -333,8 +333,6 @@ export const defaultEditorOptions = {
   },
   
   // Guides
-  renderIndentGuides: true,
-  highlightActiveIndentGuide: true,
   rulers: [80, 120],
   
   // Performance
@@ -344,11 +342,11 @@ export const defaultEditorOptions = {
   // Accessibility
   accessibilitySupport: "auto",
   
-  // Cursor
-  cursorBlinking: "smooth",
-  cursorSmoothCaretAnimation: true,
-  cursorStyle: "line",
-  cursorWidth: 2,
+// Cursor
+cursorBlinking: "smooth",
+cursorSmoothCaretAnimation: "on",
+cursorStyle: "line",
+cursorWidth: 2,
   
   // Find
   find: {
@@ -359,7 +357,7 @@ export const defaultEditorOptions = {
   
   // Hover
   hover: {
-    enabled: true,
+    enabled: "on",
     delay: 300,
     sticky: true
   },
@@ -371,4 +369,4 @@ export const defaultEditorOptions = {
   stickyScroll: {
     enabled: true
   }
-};
+}satisfies editor.IStandaloneEditorConstructionOptions;

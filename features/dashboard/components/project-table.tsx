@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { format } from "date-fns";
 import type { Project } from "../types";
+import ToggleStar from "./toggle-star";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -59,7 +60,7 @@ interface ProjectTableProps {
   projects: Project[];
   onUpdateProject?: (
     id: string,
-    data: { title: string; description: string }
+    data: { title: string; description: string },
   ) => Promise<void>;
   onDeleteProject?: (id: string) => Promise<void>;
   onDuplicateProject?: (id: string) => Promise<unknown>;
@@ -75,7 +76,8 @@ export default function ProjectTable({
   projects,
   onUpdateProject,
   onDeleteProject,
-  onDuplicateProject
+  onDuplicateProject,
+  onMarkasFavorite,
 }: ProjectTableProps) {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -219,12 +221,25 @@ export default function ProjectTable({
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-48">
-                      <DropdownMenuItem asChild>
-                        {/* <MarkedToggleButton
-                          markedForRevision={project.Starmark[0]?.isMarked}
-                          id={project.id}
-                        /> */}
-                      </DropdownMenuItem>
+                      <ToggleStar
+                        isMarked={project.Starmark?.[0]?.isMarked ?? false}
+                        onToggle={async () => {
+                          try {
+                            if (!onMarkasFavorite) return;
+
+                            await onMarkasFavorite(project.id);
+
+                            toast.success(
+                              project.Starmark?.[0]?.isMarked
+                                ? "Removed from favorites"
+                                : "Added to favorites",
+                            );
+                          } catch (error) {
+                            toast.error("Failed to update favorite");
+                            console.error(error);
+                          }
+                        }}
+                      />
                       <DropdownMenuItem asChild>
                         <Link
                           href={`/playground/${project.id}`}
@@ -344,9 +359,12 @@ export default function ProjectTable({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Project</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete<span className="font-semibold text-red-400">"{selectedProject?.title}"?</span>This
-              action cannot be undone. All files and data associated with this
-              project will be permanently removed.
+              Are you sure you want to delete
+              <span className="font-semibold text-red-400">
+                "{selectedProject?.title}"?
+              </span>
+              This action cannot be undone. All files and data associated with
+              this project will be permanently removed.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

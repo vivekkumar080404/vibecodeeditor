@@ -10,6 +10,17 @@ import {
   Trash2,
   Edit3,
 } from "lucide-react";
+import {
+  SiReact,
+  SiNextdotjs,
+  SiJavascript,
+  SiTypescript,
+  SiHtml5,
+  SiCss,
+  SiNodedotjs,
+  SiJson,
+  SiMarkdown,
+} from "react-icons/si";
 
 import {
   Collapsible,
@@ -75,6 +86,55 @@ interface TemplateFile {
   fileExtension: string;
   content: string;
 }
+
+const getTechnologyIcon = (file: TemplateFile) => {
+  const filename = file.filename.toLowerCase();
+
+  const extension = file.fileExtension
+    .toLowerCase()
+    .replace(/^\./, "");
+
+  if (filename.startsWith("next.config")) {
+    return <SiNextdotjs className="h-4 w-4 shrink-0" />;
+  }
+
+  if (filename === "package" && extension === "json") {
+    return <SiNodedotjs className="h-4 w-4 shrink-0 text-green-500" />;
+  }
+
+  switch (extension) {
+    case "tsx":
+    case "jsx":
+      return <SiReact className="h-4 w-4 shrink-0 text-cyan-400" />;
+
+    case "js":
+    case "mjs":
+    case "cjs":
+      return <SiJavascript className="h-4 w-4 shrink-0 text-yellow-400" />;
+
+    case "ts":
+    case "mts":
+    case "cts":
+      return <SiTypescript className="h-4 w-4 shrink-0 text-blue-500" />;
+
+    case "html":
+    case "htm":
+      return <SiHtml5 className="h-4 w-4 shrink-0 text-orange-500" />;
+
+    case "css":
+      return <SiCss className="h-4 w-4 shrink-0 text-blue-400" />;
+
+    case "json":
+      return <SiJson className="h-4 w-4 shrink-0 text-yellow-500" />;
+
+    case "md":
+    case "mdx":
+      return <SiMarkdown className="h-4 w-4 shrink-0 text-muted-foreground" />;
+
+    default:
+      return <File className="h-4 w-4 mr-2 shrink-0 text-muted-foreground" />;
+  }
+};
 
 /**
  * Represents a folder in the template structure which can contain files and other folders
@@ -170,7 +230,7 @@ const TemplateNode = ({
             onClick={() => onFileSelect?.(file)}
             className="flex-1"
           >
-            <File className="h-4 w-4 mr-2 shrink-0" />
+            {getTechnologyIcon(file)}
             <span>{fileName}</span>
           </SidebarMenuButton>
 
@@ -212,24 +272,29 @@ const TemplateNode = ({
           currentExtension={file.fileExtension}
         />
 
-      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete File</AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to delete "${fileName}"? This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDelete}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        <AlertDialog
+          open={isDeleteDialogOpen}
+          onOpenChange={setIsDeleteDialogOpen}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete File</AlertDialogTitle>
+              <AlertDialogDescription>
+                Are you sure you want to delete "${fileName}"? This action
+                cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={confirmDelete}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </SidebarMenuItem>
     );
   } else {

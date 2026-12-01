@@ -12,7 +12,32 @@ interface UseWebContainerReturn {
   error: string | null;
   instance: WebContainer | null;
   writeFileSync: (path: string, content: string) => Promise<void>;
-  destroy: () => void; // Added destroy function
+  destroy: () => void;
+}
+
+// Keep one WebContainer instance and boot promise for the browser page.
+let sharedInstance: WebContainer | null = null;
+let bootPromise: Promise<WebContainer> | null = null;
+
+function getWebContainer(): Promise<WebContainer> {
+  if (sharedInstance) {
+    return Promise.resolve(sharedInstance);
+  }
+
+  if (!bootPromise) {
+    bootPromise = WebContainer.boot()
+      .then((instance) => {
+        sharedInstance = instance;
+        return instance;
+      })
+      .catch((error) => {
+        // Allow another attempt if boot failed.
+        bootPromise = null;
+        throw error;
+      });
+  }
+
+  return bootPromise;
 }
 
 export const useWebContainer = ({
@@ -21,21 +46,23 @@ export const useWebContainer = ({
   const [serverUrl, setServerUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [instance, setInstance] = useState<WebContainer | null>(null);
+  const [instance, setInstance] = useState<WebContainer | null>(sharedInstance);
 
   useEffect(() => {
     let mounted = true;
 
     async function initializeWebContainer() {
       try {
-        const webcontainerInstance = await WebContainer.boot();
+        const webcontainerInstance = await getWebContainer();
 
         if (!mounted) return;
 
         setInstance(webcontainerInstance);
         setIsLoading(false);
+        setError(null);
       } catch (err) {
         console.error("Failed to initialize WebContainer:", err);
+
         if (mounted) {
           setError(
             err instanceof Error
@@ -50,10 +77,10 @@ export const useWebContainer = ({
     initializeWebContainer();
 
     return () => {
+      // Do not teardown here.
+      // React Strict Mode can run effect cleanup during development,
+      // and the WebContainer must remain available for the next mount.
       mounted = false;
-      if (instance) {
-        instance.teardown();
-      }
     };
   }, []);
 
@@ -64,34 +91,43 @@ export const useWebContainer = ({
       }
 
       try {
-        // Ensure the folder structure exists
         const pathParts = path.split("/");
-        const folderPath = pathParts.slice(0, -1).join("/"); // Extract folder path
+        const folderPath = pathParts.slice(0, -1).join("/");
 
         if (folderPath) {
-          await instance.fs.mkdir(folderPath, { recursive: true }); // Create folder structure recursively
+          await instance.fs.mkdir(folderPath, { recursive: true });
         }
 
-        // Write the file
         await instance.fs.writeFile(path, content);
       } catch (err) {
         const errorMessage =
           err instanceof Error ? err.message : "Failed to write file";
+
         console.error(`Failed to write file at ${path}:`, err);
+
         throw new Error(`Failed to write file at ${path}: ${errorMessage}`);
       }
     },
     [instance],
   );
 
-  // Added destroy function
   const destroy = useCallback(() => {
-    if (instance) {
-      instance.teardown();
-      setInstance(null);
-      setServerUrl(null);
+    if (sharedInstance) {
+      sharedInstance.teardown();
+      sharedInstance = null;
+      bootPromise = null;
     }
-  }, [instance]);
 
-  return { serverUrl, isLoading, error, instance, writeFileSync, destroy };
+    setInstance(null);
+    setServerUrl(null);
+  }, []);
+
+  return {
+    serverUrl,
+    isLoading,
+    error,
+    instance,
+    writeFileSync,
+    destroy,
+  };
 };

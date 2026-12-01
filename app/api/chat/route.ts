@@ -44,6 +44,7 @@ Keep responses concise but comprehensive. Use code blocks with language specific
         model: "codellama:latest",
         prompt,
         stream: false,
+        keep_alive: "10m",
         options: {
           temperature: 0.2,
           top_p: 0.9,

@@ -3,31 +3,16 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 
 import { useFileExplorer } from "@/features/playground/components/actions/hooks/useFileExplorer";
+import { PlaygroundThemeToggle } from "@/features/playground/components/theme-toggle";
 import { usePlayground } from "@/features/playground/components/actions/hooks/usePlayground";
 
 import TemplateFileTree from "@/features/playground/components/actions/template-file-tree";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  FileText,
-  FolderOpen,
-  AlertCircle,
-  Save,
-  X,
-  Settings,
-  Bot,
-} from "lucide-react";
+import { FileText, AlertCircle, Save, X, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -73,7 +58,6 @@ const Page = () => {
     closeAllFiles,
     openFile,
     closeFile,
-    editorContent,
     updateFileContent,
     handleAddFile,
     handleAddFolder,
@@ -204,18 +188,26 @@ const Page = () => {
         const updatedTemplateData = JSON.parse(
           JSON.stringify(latestTemplateData),
         );
-        const updateFileContent = (items: any[]) =>
-          items.map((item) => {
+        const updateFileContent = (items: any[]): any[] => {
+          return items.map((item: any) => {
             if ("folderName" in item) {
-              return { ...item, items: updateFileContent(item.items) };
+              return {
+                ...item,
+                items: updateFileContent(item.items),
+              };
             } else if (
               item.filename === fileToSave.filename &&
               item.fileExtension === fileToSave.fileExtension
             ) {
-              return { ...item, content: fileToSave.content };
+              return {
+                ...item,
+                content: fileToSave.content,
+              };
             }
+
             return item;
           });
+        };
         updatedTemplateData.items = updateFileContent(
           updatedTemplateData.items,
         );
@@ -231,7 +223,7 @@ const Page = () => {
 
         // Use saveTemplateData to persist changes
         const newTemplateData = await saveTemplateData(updatedTemplateData);
-        setTemplateData(newTemplateData || updatedTemplateData);
+        setTemplateData(updatedTemplateData);
 
         // Update open files
         const updatedOpenFiles = openFiles.map((f) =>
@@ -403,9 +395,11 @@ const Page = () => {
                 {/* TODO: TOGGLEAI */}
                 <ToggleAI
                   isEnabled={aiSuggestion.isEnabled}
-                  onTogggle={aiSuggestion.toggleEnabled}
+                  onToggle={aiSuggestion.toggleEnabled}
                   suggestionLoading={aiSuggestion.isLoading}
                 />
+                <PlaygroundThemeToggle />
+
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button size={"sm"} variant={"outline"}>
