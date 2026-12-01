@@ -59,6 +59,7 @@ enum Templates {
   VUE 
   HONO
   ANGULAR
+  JAVA
 }
 
 model Playground {

@@ -11,6 +11,7 @@ export const getPlaygroundById = async (id: string) => {
       select: {
         title: true,
         description: true,
+        template: true,
         templateFiles: {
           select: {
             content: true,
@@ -51,3 +52,4 @@ export const SaveUpdatedCode = async (
     return null;
   }
 };
+

@@ -10,21 +10,25 @@ import { TemplateFolder } from "@/features/playground/types";
 
 interface WebContainerPreviewProps {
   templateData: TemplateFolder;
+  templateType?: string;
   serverUrl: string;
   isLoading: boolean;
   error: string | null;
   instance: WebContainer | null;
   writeFileSync: (path: string, content: string) => Promise<void>;
+  onTerminalReady?: (writeToTerminal: (data: string) => void) => void;
   forceResetup?: boolean; // Optional prop to force re-setup
 }
 
 const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   templateData,
+  templateType,
   error,
   instance,
   isLoading,
   serverUrl,
   writeFileSync,
+  onTerminalReady,
   forceResetup = false,
 }) => {
   const [previewUrl, setPreviewUrl] = useState<string>("");
@@ -146,6 +150,31 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
           );
         }
 
+        // Java projects do not need Node.js setup
+        if (templateType === "JAVA") {
+          if (terminalRef.current?.writeToTerminal) {
+            terminalRef.current.writeToTerminal(
+              "☕ Java project files loaded successfully.\r\n",
+            );
+            terminalRef.current.writeToTerminal(
+              "Java compiler service is required to run Java programs.\r\n",
+            );
+          }
+
+          setLoadingState({
+            transforming: false,
+            mounting: false,
+            installing: false,
+            starting: false,
+            ready: true,
+          });
+
+          setCurrentStep(2);
+          setIsSetupComplete(true);
+          setIsSetupInProgress(false);
+          return;
+        }
+
         setLoadingState((prev) => ({
           ...prev,
           mounting: false,
@@ -253,7 +282,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
     }
 
     setupContainer();
-  }, [instance, templateData, isSetupComplete, isSetupInProgress]);
+  }, [instance, templateData, templateType, isSetupComplete, isSetupInProgress]);
 
   // Cleanup function to prevent memory leaks
   useEffect(() => {
@@ -357,6 +386,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
               webContainerInstance={instance}
               theme="dark"
               className="h-full"
+              onTerminalReady={onTerminalReady}
             />
           </div>
         </div>
@@ -378,6 +408,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
               webContainerInstance={instance}
               theme="dark"
               className="h-full"
+              onTerminalReady={onTerminalReady}
             />
           </div>
         </div>

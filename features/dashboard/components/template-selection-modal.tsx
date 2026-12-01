@@ -33,7 +33,14 @@ type TemplateSelectionModalProps = {
   onClose: () => void;
   onSubmit: (data: {
     title: string;
-    template: "REACT" | "NEXTJS" | "EXPRESS" | "VUE" | "HONO" | "ANGULAR";
+    template:
+      | "REACT"
+      | "NEXTJS"
+      | "EXPRESS"
+      | "VUE"
+      | "HONO"
+      | "ANGULAR"
+      | "JAVA";
     description?: string;
   }) => void;
 };
@@ -133,6 +140,23 @@ const templates: TemplateOption[] = [
     ],
     category: "fullstack",
   },
+
+  {
+    id: "java",
+    name: "Java",
+    description:
+      "A popular programming language for building desktop, web, and enterprise applications.",
+    icon: "/java.svg",
+    color: "#ED8B00",
+    popularity: 5,
+    tags: ["Java", "Programming", "Backend"],
+    features: [
+      "Object-Oriented Programming",
+      "Java Compiler",
+      "Program Execution",
+    ],
+    category: "backend",
+  },
 ];
 
 const TemplateSelectionModal = ({
@@ -153,7 +177,7 @@ const TemplateSelectionModal = ({
       template.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       template.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
       template.tags.some((tag) =>
-        tag.toLowerCase().includes(searchQuery.toLowerCase())
+        tag.toLowerCase().includes(searchQuery.toLowerCase()),
       );
 
     const matchesCategory =
@@ -176,7 +200,7 @@ const TemplateSelectionModal = ({
     if (selectedTemplate) {
       const templateMap: Record<
         string,
-        "REACT" | "NEXTJS" | "EXPRESS" | "VUE" | "HONO" | "ANGULAR"
+        "REACT" | "NEXTJS" | "EXPRESS" | "VUE" | "HONO" | "ANGULAR" | "JAVA"
       > = {
         react: "REACT",
         nextjs: "NEXTJS",
@@ -184,6 +208,7 @@ const TemplateSelectionModal = ({
         vue: "VUE",
         hono: "HONO",
         angular: "ANGULAR",
+        java: "JAVA",
       };
 
       const template = templates.find((t) => t.id === selectedTemplate);
@@ -196,7 +221,7 @@ const TemplateSelectionModal = ({
       console.log(
         `Creating ${projectName || "new project"} with template: ${
           template?.name
-        }`
+        }`,
       );
       onClose();
       // Reset state for next time
