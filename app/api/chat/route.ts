@@ -1,3 +1,4 @@
+
 import { type NextRequest, NextResponse } from "next/server";
 
 interface ChatMessage {
@@ -25,7 +26,10 @@ async function generateAIResponse(messages: ChatMessage[]) {
 Always provide clear, practical answers. When showing code, use proper formatting with language-specific syntax.
 Keep responses concise but comprehensive. Use code blocks with language specification when providing code examples.`;
 
-  const fullMessages = [{ role: "system", content: systemPrompt }, ...messages];
+  const fullMessages = [
+    { role: "system", content: systemPrompt },
+    ...messages,
+  ];
 
   const prompt = fullMessages
     .map((msg) => `${msg.role}: ${msg.content}`)
@@ -41,7 +45,7 @@ Keep responses concise but comprehensive. Use code blocks with language specific
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "codellama:latest",
+        model: "qwen2.5-coder:1.5b",
         prompt,
         stream: false,
         keep_alive: "10m",
@@ -56,26 +60,32 @@ Keep responses concise but comprehensive. Use code blocks with language specific
       signal: controller.signal,
     });
 
-    clearTimeout(timeoutId);
-
     if (!response.ok) {
       const errorText = await response.text();
       console.error("Error from AI model API:", errorText);
-      throw new Error(`AI model API error: ${response.status} - ${errorText}`);
+      throw new Error(
+        `AI model API error: ${response.status} - ${errorText}`,
+      );
     }
 
     const data = await response.json();
+
     if (!data.response) {
       throw new Error("No response from AI model");
     }
+
     return data.response.trim();
   } catch (error) {
-    clearTimeout(timeoutId);
     if ((error as Error).name === "AbortError") {
-      throw new Error("Request timeout: AI model took too long to respond");
+      throw new Error(
+        "Request timeout: AI model took too long to respond",
+      );
     }
+
     console.error("AI generation error:", error);
     throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -84,7 +94,11 @@ async function enhancePrompt(request: EnhancePromptRequest) {
 
 Original prompt: "${request.prompt}"
 
-Context: ${request.context ? JSON.stringify(request.context, null, 2) : "No additional context"}
+Context: ${
+    request.context
+      ? JSON.stringify(request.context, null, 2)
+      : "No additional context"
+  }
 
 Enhanced prompt should:
 - Be more specific and detailed
@@ -102,12 +116,13 @@ Return only the enhanced prompt, nothing else.`;
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "codellama:latest",
+        model: "qwen2.5-coder:1.5b",
         prompt: enhancementPrompt,
         stream: false,
+        keep_alive: "10m",
         options: {
           temperature: 0.3,
-          max_tokens: 500,
+          num_predict: 300,
         },
       }),
     });
@@ -117,10 +132,11 @@ Return only the enhanced prompt, nothing else.`;
     }
 
     const data = await response.json();
+
     return data.response?.trim() || request.prompt;
   } catch (error) {
     console.error("Prompt enhancement error:", error);
-    return request.prompt; // Return original if enhancement fails
+    return request.prompt;
   }
 }
 
@@ -130,7 +146,10 @@ export async function POST(req: NextRequest) {
 
     // Handle prompt enhancement
     if (body.action === "enhance") {
-      const enhancedPrompt = await enhancePrompt(body as EnhancePromptRequest);
+      const enhancedPrompt = await enhancePrompt(
+        body as EnhancePromptRequest,
+      );
+
       return NextResponse.json({ enhancedPrompt });
     }
 
@@ -156,6 +175,7 @@ export async function POST(req: NextRequest) {
       : [];
 
     const recentHistory = validHistory.slice(-10);
+
     const messages: ChatMessage[] = [
       ...recentHistory,
       { role: "user", content: message },
@@ -173,8 +193,12 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     console.error("Error in AI chat route:", error);
+
     const errorMessage =
-      error instanceof Error ? error.message : "Unknown error occurred";
+      error instanceof Error
+        ? error.message
+        : "Unknown error occurred";
+
     return NextResponse.json(
       {
         error: "Failed to generate AI response",
