@@ -79,8 +79,8 @@ export const useAISuggestions = (): UseAISuggestionsReturn => {
       try {
         const payload = {
           fileContent: model.getValue(),
-          cursorLine: line - 1,
-          cursorColumn: column - 1,
+          cursorLine: line,
+          cursorColumn: column,
           suggestionType: type,
           fileName: model.uri.path,
         };

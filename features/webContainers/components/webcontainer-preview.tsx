@@ -17,6 +17,11 @@ interface WebContainerPreviewProps {
   instance: WebContainer | null;
   writeFileSync: (path: string, content: string) => Promise<void>;
   onTerminalReady?: (writeToTerminal: (data: string) => void) => void;
+  onCommandError?: (result: {
+    command: string;
+    output: string;
+    exitCode: number;
+  }) => void;
   forceResetup?: boolean; // Optional prop to force re-setup
 }
 
@@ -29,6 +34,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   serverUrl,
   writeFileSync,
   onTerminalReady,
+  onCommandError,
   forceResetup = false,
 }) => {
   const [previewUrl, setPreviewUrl] = useState<string>("");
@@ -282,7 +288,13 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
     }
 
     setupContainer();
-  }, [instance, templateData, templateType, isSetupComplete, isSetupInProgress]);
+  }, [
+    instance,
+    templateData,
+    templateType,
+    isSetupComplete,
+    isSetupInProgress,
+  ]);
 
   // Cleanup function to prevent memory leaks
   useEffect(() => {
@@ -387,6 +399,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
               theme="dark"
               className="h-full"
               onTerminalReady={onTerminalReady}
+              onCommandError={onCommandError}
             />
           </div>
         </div>

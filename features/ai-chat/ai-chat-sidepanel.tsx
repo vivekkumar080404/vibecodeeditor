@@ -1,7 +1,7 @@
 "use client";
 
 import type React from "react";
-import { useState, useEffect, useRef } from "react";
+import { Children, isValidElement, useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -102,6 +102,11 @@ interface AIChatSidePanelProps {
   activeFileName?: string;
   activeFileContent?: string;
   activeFileLanguage?: string;
+  lastCommandError?: {
+    command: string;
+    output: string;
+    exitCode: number;
+  } | null;
   cursorPosition?: { line: number; column: number };
   theme?: "dark" | "light";
 }
@@ -309,6 +314,7 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
   activeFileName,
   activeFileContent,
   activeFileLanguage,
+  lastCommandError,
   cursorPosition,
   theme = "dark",
 }) => {
@@ -596,23 +602,6 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
         });
       }
 
-      // Error handling suggestions
-      if (
-        content.toLowerCase().includes("error") ||
-        content.toLowerCase().includes("fix")
-      ) {
-        suggestions.push({
-          id: "error-boundary",
-          title: "Add Error Boundary",
-          description: "Comprehensive error boundary for React applications",
-          code: `import React from 'react';\n\nclass ErrorBoundary extends React.Component {\n  constructor(props) {\n    super(props);\n    this.state = { hasError: false, error: null, errorInfo: null };\n  }\n\n  static getDerivedStateFromError(error) {\n    return { hasError: true };\n  }\n\n  componentDidCatch(error, errorInfo) {\n    this.setState({\n      error: error,\n      errorInfo: errorInfo\n    });\n    \n    // Log error to monitoring service\n    console.error('Error caught by boundary:', error, errorInfo);\n  }\n\n  render() {\n    if (this.state.hasError) {\n      return (\n        <div className=\"error-boundary\">\n          <h2>Something went wrong.</h2>\n          <details style={{ whiteSpace: 'pre-wrap' }}>\n            {this.state.error && this.state.error.toString()}\n            <br />\n            {this.state.errorInfo.componentStack}\n          </details>\n        </div>\n      );\n    }\n\n    return this.props.children;\n  }\n}`,
-          language: activeFileLanguage || "jsx",
-          fileName: activeFileName,
-          confidence: 0.88,
-          category: "bug_fix",
-        });
-      }
-
       // Type safety suggestions for TypeScript
       if (activeFileLanguage === "typescript" || activeFileLanguage === "tsx") {
         suggestions.push({
@@ -665,34 +654,134 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
     return suggestions;
   };
 
-  const getChatModePrompt = (mode: string, content: string, context: any) => {
-    const baseContext = {
-      activeFile: activeFileName,
-      language: activeFileLanguage,
-      cursorPosition,
-      attachments: attachments.map((f) => ({
-        name: f.name,
-        language: f.language,
-        size: f.size,
-        type: f.type,
-      })),
-    };
+  const getChatModePrompt = (
+    mode: string,
+    content: string,
+    context: {
+      activeFile?: string;
+      activeFileContent?: string;
+      language?: string;
+      cursorPosition?: { line: number; column: number };
+      lastCommandError?: {
+        command: string;
+        output: string;
+        exitCode: number;
+      } | null;
+    },
+  ) => {
+    const fileContext = context.activeFileContent || "";
+    const terminalErrorContext = context.lastCommandError
+      ? `
+TERMINAL ERROR:
+Command: ${context.lastCommandError.command}
+Exit Code: ${context.lastCommandError.exitCode}
+
+Actual Terminal Output:
+${context.lastCommandError.output}
+`
+      : "No terminal error captured.";
+
+    const baseContext = `
+ACTIVE FILE: ${context.activeFile || "No file selected"}
+LANGUAGE: ${context.language || "Unknown"}
+
+ACTIVE FILE CODE:
+${fileContext || "ACTIVE FILE CONTENT IS MISSING"}
+
+${terminalErrorContext}
+`;
+
+    const instructions = `
+You are Qwen 2.5 Coder, an expert AI programming and debugging tutor.
+
+IMPORTANT RULES:
+1. Always analyze the actual code supplied in ACTIVE FILE CODE.
+2. Never ask the user to paste code that is already provided.
+3. Identify the actual programming language.
+4. Never assume the project uses React.
+5. Do not invent errors that are not present in the code.
+6. If code is missing, explicitly report that the editor code was not received.
+7. Give practical explanations suitable for beginner programmers.
+`;
 
     switch (mode) {
       case "review":
-        return `Please review this code and provide detailed suggestions for improvement, including performance, security, and best practices:\n\n**Context:** ${JSON.stringify(
-          baseContext,
-        )}\n\n**Request:** ${content}`;
+        return `${instructions}
+
+Perform a code review of the active file.
+
+Check:
+- Syntax errors
+- Logical errors
+- Security problems
+- Performance issues
+- Coding practices
+
+${baseContext}
+
+USER REQUEST:
+${content}`;
+
       case "fix":
-        return `Please help fix issues in this code, including bugs, errors, and potential problems:\n\n**Context:** ${JSON.stringify(
-          baseContext,
-        )}\n\n**Problem:** ${content}`;
+        return `${instructions}
+
+You are now in ERROR FIX MODE.
+
+Your task is to debug the currently active file.
+
+Analyze the supplied code carefully.
+
+Follow this response format:
+
+## 1. Error Explanation
+Explain the identified error in simple language.
+
+## 2. Root Cause
+Explain exactly why the error occurs.
+
+## 3. Error Location
+Mention the filename and relevant line or code section.
+
+## 4. Corrected Code
+Provide the corrected code or the smallest necessary correction.
+
+## 5. Why the Fix Works
+Explain why your correction solves the problem.
+
+## 6. Prevention
+Explain how to avoid this problem in the future.
+
+IMPORTANT:
+- Analyze the actual active file, not an imaginary example.
+- If no error exists, say so honestly.
+- If the code is incomplete, explain what is missing.
+- Do not return a generic greeting.
+- Do not ask the user to provide the code again if it is already included.
+
+${baseContext}
+
+USER PROBLEM:
+${content || "Analyze the currently active file and identify any errors."}`;
+
       case "optimize":
-        return `Please analyze this code for performance optimizations and suggest improvements:\n\n**Context:** ${JSON.stringify(
-          baseContext,
-        )}\n\n**Code to optimize:** ${content}`;
+        return `${instructions}
+
+Analyze the active file and suggest meaningful performance improvements.
+
+${baseContext}
+
+USER REQUEST:
+${content}`;
+
       default:
-        return content;
+        return `${instructions}
+
+Answer the user's question using the active file as context.
+
+${baseContext}
+
+USER QUESTION:
+${content}`;
     }
   };
 
@@ -708,6 +797,7 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
           : chatMode === "fix"
             ? "error_fix"
             : "optimization";
+
     const newMessage: ChatMessage = {
       role: "user",
       content: input.trim(),
@@ -721,26 +811,35 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
     setInput("");
     setIsLoading(true);
 
+    const assistantMessageId = `${Date.now()}-assistant`;
+
     try {
-      // Prepare enhanced context
       let contextualMessage = getChatModePrompt(chatMode, input.trim(), {
         activeFile: activeFileName,
-        activeFileContent: activeFileContent?.substring(0, 2000), // Increased context size
+        activeFileContent: activeFileContent?.substring(0, 8000),
         language: activeFileLanguage,
         cursorPosition,
+        lastCommandError,
       });
 
       if (attachments.length > 0) {
         contextualMessage += "\n\nAttached files:\n";
+
         attachments.forEach((file) => {
-          contextualMessage += `\n**${file.name}** (${file.language}, ${
-            file.type
-          }):\n\`\`\`${file.language}\n${file.content.substring(
+          contextualMessage += `\n**${file.name}** (${file.language}, ${file.type}):\n\`\`\`${file.language}\n${file.content.substring(
             0,
             1000,
           )}\n\`\`\`\n`;
         });
       }
+
+      console.log("AI ACTIVE FILE CONTEXT:", {
+        activeFileName,
+        activeFileLanguage,
+        activeFileContentLength: activeFileContent?.length,
+        activeFileContentPreview: activeFileContent?.slice(0, 300),
+        contextualMessagePreview: contextualMessage.slice(0, 1000),
+      });
 
       const response = await fetch("/api/chat", {
         method: "POST",
@@ -758,9 +857,84 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
         }),
       });
 
-      if (response.ok) {
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        throw new Error(
+          errorData?.details ||
+            errorData?.error ||
+            "Failed to generate AI response",
+        );
+      }
+
+      const suggestions = generateCodeSuggestions(input.trim(), attachments);
+
+      // Streaming response
+      if (streamResponse) {
+        if (!response.body) {
+          throw new Error("Streaming response body is unavailable");
+        }
+
+        // Add an empty assistant message first.
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: "assistant",
+            content: "",
+            timestamp: new Date(),
+            id: assistantMessageId,
+            type: messageType,
+            suggestions: suggestions.length > 0 ? suggestions : undefined,
+            model: "Qwen 2.5 Coder",
+          },
+        ]);
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+
+        let fullResponse = "";
+
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+
+            if (done) break;
+
+            const chunk = decoder.decode(value, { stream: true });
+            fullResponse += chunk;
+
+            // Update the same assistant message as text arrives.
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMessageId
+                  ? { ...msg, content: fullResponse }
+                  : msg,
+              ),
+            );
+          }
+
+          const remaining = decoder.decode();
+
+          if (remaining) {
+            fullResponse += remaining;
+
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMessageId
+                  ? { ...msg, content: fullResponse }
+                  : msg,
+              ),
+            );
+          }
+        } finally {
+          reader.releaseLock();
+        }
+
+        if (!fullResponse.trim()) {
+          throw new Error("The AI returned an empty response");
+        }
+      } else {
+        // Normal non-streaming JSON response
         const data = await response.json();
-        const suggestions = generateCodeSuggestions(input.trim(), attachments);
 
         setMessages((prev) => [
           ...prev,
@@ -769,36 +943,45 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
             content: data.response,
             timestamp: new Date(),
             suggestions: suggestions.length > 0 ? suggestions : undefined,
-            id: Date.now().toString(),
+            id: assistantMessageId,
             type: messageType,
             tokens: data.tokens,
-            model: data.model || "AI Assistant",
-          },
-        ]);
-      } else {
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: "assistant",
-            content:
-              "Sorry, I encountered an error while processing your request. Please try again.",
-            timestamp: new Date(),
-            id: Date.now().toString(),
+            model: data.model || "Qwen 2.5 Coder",
           },
         ]);
       }
     } catch (error) {
       console.error("Error sending message:", error);
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          content:
-            "I'm having trouble connecting right now. Please check your internet connection and try again.",
-          timestamp: new Date(),
-          id: Date.now().toString(),
-        },
-      ]);
+
+      const errorMessage =
+        error instanceof Error ? error.message : "An unexpected error occurred";
+
+      setMessages((prev) => {
+        const existingMessage = prev.some(
+          (msg) => msg.id === assistantMessageId,
+        );
+
+        if (existingMessage) {
+          return prev.map((msg) =>
+            msg.id === assistantMessageId
+              ? {
+                  ...msg,
+                  content: `Sorry, something went wrong: ${errorMessage}`,
+                }
+              : msg,
+          );
+        }
+
+        return [
+          ...prev,
+          {
+            role: "assistant",
+            content: `Sorry, something went wrong: ${errorMessage}`,
+            timestamp: new Date(),
+            id: assistantMessageId,
+          },
+        ];
+      });
     } finally {
       setIsLoading(false);
       setAttachments([]);
@@ -909,7 +1092,13 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
             <div className="flex items-center justify-between p-6">
               <div className="flex items-center gap-3">
                 <div className="relative w-10 h-10 border rounded-full flex flex-col justify-center items-center">
-                  <Image src={"/logo.svg"} alt="Logo" width={28} height={28} />
+                  <Image
+                    src="/logo.svg"
+                    alt="Logo"
+                    width={28}
+                    height={28}
+                    style={{ width: "28px", height: "28px" }}
+                  />
                 </div>
                 <div>
                   <h2 className="text-lg font-semibold text-zinc-100">
@@ -1146,29 +1335,51 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                           remarkPlugins={[remarkGfm, remarkMath]}
                           rehypePlugins={[rehypeKatex]}
                           components={{
-                            code: ({
-                              children,
-                              className,
-                              inline: _inline,
-                            }: {
-                              children?: React.ReactNode;
-                              className?: string;
-                              inline?: boolean;
-                            }) => (
-                              <EnhancedCodeBlock
-                                className={className}
-                                inline={_inline as boolean}
-                                onInsert={
-                                  onInsertCode
-                                    ? (code) => handleInsertCode(code)
-                                    : undefined
-                                }
-                                onRun={onRunCode}
-                                theme={theme}
+                            // Handles inline code only.
+                            code: ({ children, className }) => (
+                              <code
+                                className={cn(
+                                  "rounded bg-zinc-800 px-1 py-0.5 text-blue-300",
+                                  className,
+                                )}
                               >
-                                {String(children)}
-                              </EnhancedCodeBlock>
+                                {children}
+                              </code>
                             ),
+
+                            // Handles fenced code blocks.
+                            // Replaces the default <pre> instead of nesting a div inside it.
+                            pre: ({ children }) => {
+                              const codeElement =
+                                Children.toArray(children).find(isValidElement);
+
+                              if (!codeElement) {
+                                return <pre>{children}</pre>;
+                              }
+
+                              const codeProps = codeElement.props as {
+                                children?: React.ReactNode;
+                                className?: string;
+                              };
+
+                              return (
+                                <EnhancedCodeBlock
+                                  className={codeProps.className}
+                                  onInsert={
+                                    onInsertCode
+                                      ? (code) => handleInsertCode(code)
+                                      : undefined
+                                  }
+                                  onRun={onRunCode}
+                                  theme={theme}
+                                >
+                                  {String(codeProps.children ?? "").replace(
+                                    /\n$/,
+                                    "",
+                                  )}
+                                </EnhancedCodeBlock>
+                              );
+                            },
                           }}
                         >
                           {msg.content}

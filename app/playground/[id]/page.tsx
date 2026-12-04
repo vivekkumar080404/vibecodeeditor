@@ -1,4 +1,3 @@
-
 "use client";
 
 import { Separator } from "@/components/ui/separator";
@@ -48,10 +47,7 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
 
-import {
-  TemplateFile,
-  TemplateFolder,
-} from "@/features/playground/types";
+import { TemplateFile, TemplateFolder } from "@/features/playground/types";
 
 import { PlaygroundEditor } from "@/features/playground/components/actions/playground-editor";
 
@@ -59,8 +55,7 @@ import { useWebContainer } from "@/features/webContainers/hooks/useWebContainer"
 import dynamic from "next/dynamic";
 
 const WebContainerPreview = dynamic(
-  () =>
-    import("@/features/webContainers/components/webcontainer-preview"),
+  () => import("@/features/webContainers/components/webcontainer-preview"),
   { ssr: false },
 );
 
@@ -78,17 +73,18 @@ const Page = () => {
     ((data: string) => void) | null
   >(null);
 
+  const [lastCommandError, setLastCommandError] = useState<{
+    command: string;
+    output: string;
+    exitCode: number;
+  } | null>(null);
+
   const [isRunningJava, setIsRunningJava] = useState(false);
   const [javaInput, setJavaInput] = useState("");
   const [javaOutput, setJavaOutput] = useState("");
 
-  const {
-    playgroundData,
-    templateData,
-    isLoading,
-    error,
-    saveTemplateData,
-  } = usePlayground(id);
+  const { playgroundData, templateData, isLoading, error, saveTemplateData } =
+    usePlayground(id);
 
   // Check whether the current project is Java
   const isJavaTemplate = playgroundData?.template === "JAVA";
@@ -98,10 +94,7 @@ const Page = () => {
 
   const aiSuggestion = useAISuggestions();
 
-  console.log(
-    "Full Playground Data:",
-    JSON.stringify(playgroundData, null, 2),
-  );
+  console.log("Full Playground Data:", JSON.stringify(playgroundData, null, 2));
 
   const {
     activeFileId,
@@ -160,12 +153,7 @@ const Page = () => {
 
   const wrappedHandleAddFolder = useCallback(
     (newFolder: TemplateFolder, parentPath: string) => {
-      return handleAddFolder(
-        newFolder,
-        parentPath,
-        instance,
-        saveTemplateData,
-      );
+      return handleAddFolder(newFolder, parentPath, instance, saveTemplateData);
     },
     [handleAddFolder, instance, saveTemplateData],
   );
@@ -214,18 +202,14 @@ const Page = () => {
     [handleRenameFolder, saveTemplateData],
   );
 
-  const activeFile = openFiles.find(
-    (file) => file.id === activeFileId,
-  );
+  const activeFile = openFiles.find((file) => file.id === activeFileId);
+  console.log("REAL ACTIVE FILE:", activeFile);
 
   // Java execution
   const handleRunJava = async () => {
     if (!isJavaTemplate) return;
 
-    if (
-      !activeFile ||
-      activeFile.fileExtension.toLowerCase() !== "java"
-    ) {
+    if (!activeFile || activeFile.fileExtension.toLowerCase() !== "java") {
       toast.error("Please open a Java file first.");
       return;
     }
@@ -251,9 +235,7 @@ const Page = () => {
       console.log("JAVA API RESPONSE:", result);
 
       if (!response.ok) {
-        throw new Error(
-          result.error || "Java execution failed.",
-        );
+        throw new Error(result.error || "Java execution failed.");
       }
 
       const output =
@@ -264,9 +246,7 @@ const Page = () => {
         "Program executed, but no output was returned.";
 
       setJavaOutput(
-        typeof output === "string"
-          ? output
-          : JSON.stringify(output, null, 2),
+        typeof output === "string" ? output : JSON.stringify(output, null, 2),
       );
 
       if (result.exit_code === 0) {
@@ -277,10 +257,7 @@ const Page = () => {
         toast.info("Execution finished. Check the output.");
       }
     } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Unknown error";
+      const message = error instanceof Error ? error.message : "Unknown error";
 
       setJavaOutput("Execution failed:\n" + message);
       toast.error(message);
@@ -289,9 +266,7 @@ const Page = () => {
     }
   };
 
-  const hasUnsavedChanges = openFiles.some(
-    (file) => file.hasUnsavedChanges,
-  );
+  const hasUnsavedChanges = openFiles.some((file) => file.hasUnsavedChanges);
 
   const handleFileSelect = (file: TemplateFile) => {
     console.log("HandlePath", file);
@@ -305,22 +280,16 @@ const Page = () => {
 
       if (!targetFileId) return;
 
-      const fileToSave = openFiles.find(
-        (file) => file.id === targetFileId,
-      );
+      const fileToSave = openFiles.find((file) => file.id === targetFileId);
 
       if (!fileToSave) return;
 
-      const latestTemplateData =
-        useFileExplorer.getState().templateData;
+      const latestTemplateData = useFileExplorer.getState().templateData;
 
       if (!latestTemplateData) return;
 
       try {
-        const filePath = findFilePath(
-          fileToSave,
-          latestTemplateData,
-        );
+        const filePath = findFilePath(fileToSave, latestTemplateData);
 
         if (!filePath) {
           toast.error(
@@ -361,21 +330,12 @@ const Page = () => {
 
         // Sync with WebContainer when available
         if (writeFileSync) {
-          await writeFileSync(
-            filePath,
-            fileToSave.content,
-          );
+          await writeFileSync(filePath, fileToSave.content);
 
-          lastSyncedContent.current.set(
-            fileToSave.id,
-            fileToSave.content,
-          );
+          lastSyncedContent.current.set(fileToSave.id, fileToSave.content);
 
           if (instance && instance.fs) {
-            await instance.fs.writeFile(
-              filePath,
-              fileToSave.content,
-            );
+            await instance.fs.writeFile(filePath, fileToSave.content);
           }
         }
 
@@ -423,9 +383,7 @@ const Page = () => {
 
   // Save all files
   const handleSaveAll = async () => {
-    const unsavedFiles = openFiles.filter(
-      (file) => file.hasUnsavedChanges,
-    );
+    const unsavedFiles = openFiles.filter((file) => file.hasUnsavedChanges);
 
     if (unsavedFiles.length === 0) {
       toast.info("No unsaved changes");
@@ -433,9 +391,7 @@ const Page = () => {
     }
 
     try {
-      await Promise.all(
-        unsavedFiles.map((file) => handleSave(file.id)),
-      );
+      await Promise.all(unsavedFiles.map((file) => handleSave(file.id)));
 
       toast.success(`Saved ${unsavedFiles.length} file(s)`);
     } catch (error) {
@@ -454,8 +410,7 @@ const Page = () => {
 
     window.addEventListener("keydown", handleKeyDown);
 
-    return () =>
-      window.removeEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handleSave]);
 
   // Error state
@@ -470,10 +425,7 @@ const Page = () => {
 
         <p className="text-gray-600 mb-4">{error}</p>
 
-        <Button
-          onClick={() => window.location.reload()}
-          variant="destructive"
-        >
+        <Button onClick={() => window.location.reload()} variant="destructive">
           Try Again
         </Button>
       </div>
@@ -502,11 +454,7 @@ const Page = () => {
               label="Setting up environment"
             />
 
-            <LoadingStep
-              currentStep={3}
-              step={3}
-              label="Ready to code"
-            />
+            <LoadingStep currentStep={3} step={3} label="Ready to code" />
           </div>
         </div>
       </div>
@@ -534,10 +482,7 @@ const Page = () => {
           <header className="flex h-16 shrink-0 items-center gap-2 border-b px-4">
             <SidebarTrigger className="-ml-1" />
 
-            <Separator
-              orientation="vertical"
-              className="mr-2 h-4"
-            />
+            <Separator orientation="vertical" className="mr-2 h-4" />
 
             <div className="flex flex-1 items-center gap-2">
               <div className="flex flex-col flex-1">
@@ -559,18 +504,13 @@ const Page = () => {
                       size="sm"
                       variant="outline"
                       onClick={() => handleSave()}
-                      disabled={
-                        !activeFile ||
-                        !activeFile.hasUnsavedChanges
-                      }
+                      disabled={!activeFile || !activeFile.hasUnsavedChanges}
                     >
                       <Save className="size-4" />
                     </Button>
                   </TooltipTrigger>
 
-                  <TooltipContent>
-                    Save (Ctrl + S)
-                  </TooltipContent>
+                  <TooltipContent>Save (Ctrl + S)</TooltipContent>
                 </Tooltip>
 
                 {/* Save All */}
@@ -587,9 +527,7 @@ const Page = () => {
                     </Button>
                   </TooltipTrigger>
 
-                  <TooltipContent>
-                    Save All (Ctrl+Shift+S)
-                  </TooltipContent>
+                  <TooltipContent>Save All (Ctrl+Shift+S)</TooltipContent>
                 </Tooltip>
 
                 {/* Java Run Button */}
@@ -605,9 +543,7 @@ const Page = () => {
                   >
                     <Play className="size-4 mr-1" />
 
-                    {isRunningJava
-                      ? "Running..."
-                      : "Run"}
+                    {isRunningJava ? "Running..." : "Run"}
                   </Button>
                 )}
 
@@ -616,6 +552,37 @@ const Page = () => {
                   isEnabled={aiSuggestion.isEnabled}
                   onToggle={aiSuggestion.toggleEnabled}
                   suggestionLoading={aiSuggestion.isLoading}
+                  activeFileName={
+                    activeFile
+                      ? `${activeFile.filename}.${activeFile.fileExtension}`
+                      : undefined
+                  }
+                  activeFileContent={activeFile?.content ?? ""}
+                  activeFileLanguage={(() => {
+                    switch (activeFile?.fileExtension?.toLowerCase()) {
+                      case "js":
+                      case "jsx":
+                        return "JavaScript";
+                      case "ts":
+                      case "tsx":
+                        return "TypeScript";
+                      case "html":
+                        return "HTML";
+                      case "css":
+                        return "CSS";
+                      case "json":
+                        return "JSON";
+                      case "md":
+                        return "Markdown";
+                      case "py":
+                        return "Python";
+                      case "java":
+                        return "Java";
+                      default:
+                        return activeFile?.fileExtension ?? "Text";
+                    }
+                  })()}
+                  lastCommandError={lastCommandError}
                 />
 
                 <PlaygroundThemeToggle />
@@ -623,10 +590,7 @@ const Page = () => {
                 {/* Settings */}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                    >
+                    <Button size="sm" variant="outline">
                       <Settings className="size-4" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -634,9 +598,7 @@ const Page = () => {
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem
                       disabled={isJavaTemplate}
-                      onClick={() =>
-                        setIsPreviewVisible(!isPreviewVisible)
-                      }
+                      onClick={() => setIsPreviewVisible(!isPreviewVisible)}
                     >
                       {isJavaTemplate
                         ? "Java Console"
@@ -719,16 +681,13 @@ const Page = () => {
                   >
                     {/* Code Editor */}
                     <ResizablePanel
-                      defaultSize={
-                        isRightPanelVisible ? 50 : 100
-                      }
+                      defaultSize={isRightPanelVisible ? 50 : 100}
                     >
                       <PlaygroundEditor
                         activeFile={activeFile}
                         content={activeFile?.content || ""}
                         onContentChange={(value) =>
-                          activeFileId &&
-                          updateFileContent(activeFileId, value)
+                          activeFileId && updateFileContent(activeFileId, value)
                         }
                         suggestion={aiSuggestion.suggestion}
                         suggestionLoading={aiSuggestion.isLoading}
@@ -827,7 +786,6 @@ const Page = () => {
 
                                 <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
                                   <Terminal className="size-3.5" />
-
                                   Input will be passed when you click Run.
                                 </div>
                               </div>
@@ -874,6 +832,13 @@ const Page = () => {
                                   onTerminalReady={(callback) =>
                                     setWriteToTerminal(() => callback)
                                   }
+                                  onCommandError={(result) => {
+                                    console.log(
+                                      "CAPTURED TERMINAL ERROR:",
+                                      result,
+                                    );
+                                    setLastCommandError(result);
+                                  }}
                                   forceResetup={false}
                                 />
                               </div>
@@ -890,9 +855,7 @@ const Page = () => {
                 <FileText className="size-16 text-gray-300" />
 
                 <div className="text-center">
-                  <p className="text-lg font-medium">
-                    No Files Open
-                  </p>
+                  <p className="text-lg font-medium">No Files Open</p>
 
                   <p className="text-sm text-gray-500">
                     Select a file from the sidebar to start editing

@@ -24,6 +24,11 @@ interface TerminalProps {
   theme?: "dark" | "light";
   webContainerInstance?: any;
   onTerminalReady?: (writeToTerminal: (data: string) => void) => void;
+  onCommandError?: (result: {
+    command: string;
+    output: string;
+    exitCode: number;
+  }) => void;
 }
 
 export interface TerminalRef {
@@ -40,6 +45,7 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
       theme = "dark",
       webContainerInstance,
       onTerminalReady,
+      onCommandError,
     },
     ref,
   ) => {
@@ -197,9 +203,14 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
 
           currentProcess.current = process;
 
-          process.output.pipeTo(
+          // Capture actual command output while displaying it.
+          let commandOutput = "";
+
+          const outputPromise = process.output.pipeTo(
             new WritableStream({
               write(data) {
+                commandOutput += data;
+
                 if (term.current) {
                   term.current.write(data);
                 }
@@ -207,20 +218,40 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
             }),
           );
 
-          await process.exit;
+          const exitCode = await process.exit;
+
+          await outputPromise;
+
           currentProcess.current = null;
+
+          // Send failed command details to the parent component.
+          if (exitCode !== 0 && exitCode !== 130) {
+            onCommandError?.({
+              command,
+              output: commandOutput.slice(-12000),
+              exitCode,
+            });
+          }
 
           writePrompt();
         } catch (error) {
-          if (term.current) {
-            term.current.writeln(`\r\nCommand not found: ${command}`);
-            writePrompt();
-          }
-
           currentProcess.current = null;
+
+          const errorMessage =
+            error instanceof Error ? error.message : String(error);
+
+          term.current?.writeln(`\r\n❌ ${errorMessage}`);
+
+          onCommandError?.({
+            command,
+            output: errorMessage,
+            exitCode: 1,
+          });
+
+          writePrompt();
         }
       },
-      [webContainerInstance, writePrompt],
+      [webContainerInstance, writePrompt, onCommandError],
     );
 
     const handleTerminalInput = useCallback(
@@ -429,35 +460,11 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
       }
     }, []);
 
-    // Initialize terminal and observe resizing
+    // Initialize terminal
     useEffect(() => {
       initializeTerminal();
 
-      const resizeObserver = new ResizeObserver(() => {
-        if (!isTerminalReady.current || !fitAddon.current || !term.current) {
-          return;
-        }
-
-        setTimeout(() => {
-          if (!isTerminalReady.current || !fitAddon.current || !term.current) {
-            return;
-          }
-
-          try {
-            fitAddon.current.fit();
-          } catch (error) {
-            console.warn("Terminal resize error:", error);
-          }
-        }, 100);
-      });
-
-      if (terminalRef.current) {
-        resizeObserver.observe(terminalRef.current);
-      }
-
       return () => {
-        resizeObserver.disconnect();
-
         if (currentProcess.current) {
           currentProcess.current.kill();
         }
@@ -472,10 +479,12 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
           term.current.dispose();
           term.current = null;
         }
+
+        fitAddon.current = null;
+        searchAddon.current = null;
       };
     }, [initializeTerminal]);
 
-    // Notify parent when terminal is ready
     useEffect(() => {
       if (!term.current || !isTerminalReady.current || !onTerminalReady) {
         return;

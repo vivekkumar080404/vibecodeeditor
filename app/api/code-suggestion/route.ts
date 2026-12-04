@@ -27,6 +27,14 @@ export async function POST(request: NextRequest) {
     const { fileContent, cursorLine, cursorColumn, suggestionType, fileName } =
       body;
 
+    console.log("Received AI Suggestion Request:", {
+      fileContentLength: fileContent?.length,
+      cursorLine,
+      cursorColumn,
+      suggestionType,
+      fileName,
+    });
+
     // Validate input
     if (!fileContent || cursorLine < 0 || cursorColumn < 0 || !suggestionType) {
       return NextResponse.json(
@@ -84,19 +92,12 @@ function analyzeCodeContext(
   const contextRadius = 10;
   const lineIndex = line - 1;
 
-const startLine = Math.max(0, lineIndex - contextRadius);
-const endLine = Math.min(
-  lines.length,
-  lineIndex + contextRadius + 1
-);
+  const startLine = Math.max(0, lineIndex - contextRadius);
+  const endLine = Math.min(lines.length, lineIndex + contextRadius + 1);
 
-  const beforeContext = lines
-  .slice(startLine, lineIndex)
-  .join("\n");
+  const beforeContext = lines.slice(startLine, lineIndex).join("\n");
 
-const afterContext = lines
-  .slice(lineIndex + 1, endLine)
-  .join("\n");
+  const afterContext = lines.slice(lineIndex + 1, endLine).join("\n");
 
   // Detect language and framework
   const language = detectLanguage(content, fileName);
@@ -126,23 +127,12 @@ const afterContext = lines
  * Build AI prompt based on context
  */
 
-function buildPrompt(
-  context: CodeContext,
-  suggestionType: string
-): string {
-  const cursorColumn = Math.max(
-    0,
-    context.cursorPosition.column - 1
-  );
+function buildPrompt(context: CodeContext, suggestionType: string): string {
+  const cursorColumn = Math.max(0, context.cursorPosition.column - 1);
 
-  const beforeCursor = context.currentLine.substring(
-    0,
-    cursorColumn
-  );
+  const beforeCursor = context.currentLine.substring(0, cursorColumn);
 
-  const afterCursor = context.currentLine.substring(
-    cursorColumn
-  );
+  const afterCursor = context.currentLine.substring(cursorColumn);
 
   return `You are an expert AI code completion assistant.
 
@@ -177,41 +167,31 @@ Generate only the missing code:`;
  * Generate suggestion using AI service
  */
 
-async function generateSuggestion(
-  prompt: string
-): Promise<string> {
+async function generateSuggestion(prompt: string): Promise<string> {
   try {
-    const response = await fetch(
-      "http://localhost:11434/api/generate",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
+    const response = await fetch("http://localhost:11434/api/generate", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "qwen2.5-coder:1.5b",
+        prompt,
+        stream: false,
+        options: {
+          temperature: 0.2,
+          num_predict: 100,
         },
-        body: JSON.stringify({
-          model: "codellama:latest",
-          prompt,
-          stream: false,
-          options: {
-            temperature: 0.2,
-            num_predict: 100,
-          },
-        }),
-      }
-    );
+      }),
+    });
 
     if (!response.ok) {
-      throw new Error(
-        `AI service error: ${response.status}`
-      );
+      throw new Error(`AI service error: ${response.status}`);
     }
 
     const data = await response.json();
 
-    let suggestion =
-      typeof data.response === "string"
-        ? data.response
-        : "";
+    let suggestion = typeof data.response === "string" ? data.response : "";
 
     // Remove Markdown code fences
     suggestion = suggestion
@@ -219,9 +199,7 @@ async function generateSuggestion(
       .replace(/\s*```$/i, "");
 
     // Remove cursor markers
-    suggestion = suggestion
-      .replace(/\|CURSOR\|/g, "")
-      .trim();
+    suggestion = suggestion.replace(/\|CURSOR\|/g, "").trim();
 
     // Return empty if AI gives no useful code
     if (!suggestion) {
