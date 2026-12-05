@@ -422,6 +422,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
               theme="dark"
               className="h-full"
               onTerminalReady={onTerminalReady}
+              onCommandError={onCommandError}
             />
           </div>
         </div>

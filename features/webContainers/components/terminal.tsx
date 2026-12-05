@@ -54,6 +54,9 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
     const isTerminalReady = useRef(false);
     const fitAddon = useRef<FitAddon | null>(null);
     const searchAddon = useRef<SearchAddon | null>(null);
+    const fitTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const resizeObserverRef = useRef<ResizeObserver | null>(null);
+    const isDisposedRef = useRef(false);
 
     const [isConnected, setIsConnected] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
@@ -352,6 +355,10 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
     const initializeTerminal = useCallback(() => {
       if (!terminalRef.current || term.current) return;
 
+      isDisposedRef.current = false;
+
+      const element = terminalRef.current;
+
       const terminal = new Terminal({
         cursorBlink: true,
         fontFamily: '"Fira Code", "JetBrains Mono", "Consolas", monospace',
@@ -373,29 +380,84 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
       terminal.loadAddon(webLinksAddon);
       terminal.loadAddon(searchAddonInstance);
 
-      terminal.open(terminalRef.current);
-
+      term.current = terminal;
       fitAddon.current = fitAddonInstance;
       searchAddon.current = searchAddonInstance;
-      term.current = terminal;
 
-      isTerminalReady.current = true;
+      let terminalOpened = false;
 
-      terminal.onData(handleTerminalInput);
-
-      setTimeout(() => {
-        if (isTerminalReady.current && term.current && fitAddon.current) {
-          try {
-            fitAddon.current.fit();
-          } catch (error) {
-            console.warn("Terminal initial fit error:", error);
-          }
+      const safeFit = () => {
+        if (
+          isDisposedRef.current ||
+          term.current !== terminal ||
+          !terminalOpened ||
+          !element.isConnected ||
+          element.clientWidth <= 0 ||
+          element.clientHeight <= 0
+        ) {
+          return;
         }
-      }, 100);
 
-      terminal.writeln("🚀 WebContainer Terminal");
-      terminal.writeln("Type 'help' for available commands");
-      writePrompt();
+        try {
+          fitAddonInstance.fit();
+        } catch (error) {
+          console.warn("Terminal fit error:", error);
+        }
+      };
+
+      const openWhenSized = () => {
+        if (
+          isDisposedRef.current ||
+          term.current !== terminal ||
+          !element.isConnected
+        ) {
+          return;
+        }
+
+        // Wait until the terminal container has a real size.
+        if (element.clientWidth <= 0 || element.clientHeight <= 0) {
+          fitTimeoutRef.current = setTimeout(openWhenSized, 50);
+          return;
+        }
+
+        try {
+          // Open xterm only after the container has a valid size.
+          terminal.open(element);
+          terminalOpened = true;
+
+          isTerminalReady.current = true;
+
+          terminal.onData(handleTerminalInput);
+
+          terminal.writeln("🚀 WebContainer Terminal");
+          terminal.writeln("Type 'help' for available commands");
+          writePrompt();
+
+          fitTimeoutRef.current = setTimeout(safeFit, 50);
+        } catch (error) {
+          console.error("Terminal initialization error:", error);
+        }
+      };
+
+      // Refit when the terminal container changes size.
+      const observer = new ResizeObserver(() => {
+        if (!terminalOpened) {
+          if (fitTimeoutRef.current !== null) {
+            clearTimeout(fitTimeoutRef.current);
+          }
+
+          openWhenSized();
+          return;
+        }
+
+        requestAnimationFrame(safeFit);
+      });
+
+      observer.observe(element);
+      resizeObserverRef.current = observer;
+
+      // Start initialization after checking the container dimensions.
+      openWhenSized();
 
       return terminal;
     }, [theme, handleTerminalInput, writePrompt]);
@@ -465,23 +527,39 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
       initializeTerminal();
 
       return () => {
+        // Mark the terminal as disposed.
+        isDisposedRef.current = true;
+        isTerminalReady.current = false;
+
+        // Clear the pending fit timeout.
+        if (fitTimeoutRef.current !== null) {
+          clearTimeout(fitTimeoutRef.current);
+          fitTimeoutRef.current = null;
+        }
+
+        // Stop observing terminal size changes.
+        resizeObserverRef.current?.disconnect();
+        resizeObserverRef.current = null;
+
+        // Stop running processes.
         if (currentProcess.current) {
           currentProcess.current.kill();
+          currentProcess.current = null;
         }
 
         if (shellProcess.current) {
           shellProcess.current.kill();
+          shellProcess.current = null;
         }
 
-        isTerminalReady.current = false;
+        // Clear references before disposing the terminal.
+        const terminal = term.current;
 
-        if (term.current) {
-          term.current.dispose();
-          term.current = null;
-        }
-
+        term.current = null;
         fitAddon.current = null;
         searchAddon.current = null;
+
+        terminal?.dispose();
       };
     }, [initializeTerminal]);
 

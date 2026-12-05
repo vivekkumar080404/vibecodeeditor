@@ -21,7 +21,7 @@ import {
   SiJson,
   SiMarkdown,
 } from "react-icons/si";
-
+import { FaJava } from "react-icons/fa";
 import {
   Collapsible,
   CollapsibleContent,
@@ -90,9 +90,7 @@ interface TemplateFile {
 const getTechnologyIcon = (file: TemplateFile) => {
   const filename = file.filename.toLowerCase();
 
-  const extension = file.fileExtension
-    .toLowerCase()
-    .replace(/^\./, "");
+  const extension = file.fileExtension.toLowerCase().replace(/^\./, "");
 
   if (filename.startsWith("next.config")) {
     return <SiNextdotjs className="h-4 w-4 shrink-0" />;
@@ -103,6 +101,8 @@ const getTechnologyIcon = (file: TemplateFile) => {
   }
 
   switch (extension) {
+    case "java":
+      return <FaJava className="h-4 w-4 shrink-0 text-[#ED8B00]" />;
     case "tsx":
     case "jsx":
       return <SiReact className="h-4 w-4 shrink-0 text-cyan-400" />;

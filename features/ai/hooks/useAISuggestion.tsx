@@ -28,6 +28,7 @@ export const useAISuggestions = (): UseAISuggestionsReturn => {
   const requestIdRef = useRef(0);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeRequestKeyRef = useRef<string | null>(null);
 
   const toggleEnabled = useCallback(() => {
     setState((prev) => {
@@ -57,11 +58,22 @@ export const useAISuggestions = (): UseAISuggestionsReturn => {
 
       if (!model || !cursorPosition) return;
 
+      // Prevent duplicate requests for the same editor content and cursor position
+      const requestKey = `${model.getVersionId()}-${cursorPosition.lineNumber}-${cursorPosition.column}`;
+
+      if (
+        activeRequestKeyRef.current === requestKey &&
+        abortControllerRef.current
+      ) {
+        return;
+      }
+
       // Cancel the previous request
       abortControllerRef.current?.abort();
 
       const controller = new AbortController();
       abortControllerRef.current = controller;
+      activeRequestKeyRef.current = requestKey;
 
       const requestId = ++requestIdRef.current;
 
@@ -152,6 +164,9 @@ export const useAISuggestions = (): UseAISuggestionsReturn => {
         }
       } finally {
         if (requestId === requestIdRef.current) {
+          activeRequestKeyRef.current = null;
+          abortControllerRef.current = null;
+
           setState((prev) => ({
             ...prev,
             isLoading: false,
@@ -162,41 +177,18 @@ export const useAISuggestions = (): UseAISuggestionsReturn => {
     [state.isEnabled],
   );
 
-  const acceptSuggestion = useCallback((editor: any, monaco: any) => {
-    setState((currentState) => {
-      if (
-        !currentState.suggestion ||
-        !currentState.position ||
-        !editor ||
-        !monaco
-      ) {
-        return currentState;
-      }
-
-      const { line, column } = currentState.position;
-      const sanitizedSuggestion = currentState.suggestion.replace(
-        /^\d+:\s*/gm,
-        "",
-      );
-
-      editor.executeEdits("", [
-        {
-          range: new monaco.Range(line, column, line, column),
-          text: sanitizedSuggestion,
-          forceMoveMarkers: true,
-        },
-      ]);
-
-      // Clear decorations
-      if (editor && currentState.decoration.length > 0) {
-        editor.deltaDecorations(currentState.decoration, []);
+  const acceptSuggestion = useCallback((editor: any, _monaco: any) => {
+    setState((prev) => {
+      if (editor && prev.decoration.length > 0) {
+        editor.deltaDecorations(prev.decoration, []);
       }
 
       return {
-        ...currentState,
+        ...prev,
         suggestion: null,
         position: null,
         decoration: [],
+        isLoading: false,
       };
     });
   }, []);

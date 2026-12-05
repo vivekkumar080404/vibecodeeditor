@@ -79,6 +79,18 @@ const Page = () => {
     exitCode: number;
   } | null>(null);
 
+  // Stable callback: prevents terminal reinitialization when an error is captured.
+  const handleTerminalCommandError = useCallback(
+    (result: { command: string; output: string; exitCode: number }) => {
+      console.log("CAPTURED COMMAND:", result.command);
+      console.log("CAPTURED OUTPUT:", result.output);
+      console.log("CAPTURED EXIT CODE:", result.exitCode);
+
+      setLastCommandError(result);
+    },
+    [],
+  );
+
   const [isRunningJava, setIsRunningJava] = useState(false);
   const [javaInput, setJavaInput] = useState("");
   const [javaOutput, setJavaOutput] = useState("");
@@ -203,6 +215,9 @@ const Page = () => {
   );
 
   const activeFile = openFiles.find((file) => file.id === activeFileId);
+  console.log("ACTIVE FILE ID:", activeFileId);
+  console.log("OPEN FILES:", openFiles);
+  console.log("MATCHED ACTIVE FILE:", activeFile);
   console.log("REAL ACTIVE FILE:", activeFile);
 
   // Java execution
@@ -832,13 +847,7 @@ const Page = () => {
                                   onTerminalReady={(callback) =>
                                     setWriteToTerminal(() => callback)
                                   }
-                                  onCommandError={(result) => {
-                                    console.log(
-                                      "CAPTURED TERMINAL ERROR:",
-                                      result,
-                                    );
-                                    setLastCommandError(result);
-                                  }}
+                                  onCommandError={handleTerminalCommandError}
                                   forceResetup={false}
                                 />
                               </div>

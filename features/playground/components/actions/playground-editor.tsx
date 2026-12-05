@@ -34,17 +34,22 @@ export const PlaygroundEditor = ({
   onTriggerSuggestion,
 }: PlaygroundEditorProps) => {
   const { resolvedTheme } = useTheme();
+
   const editorRef = useRef<any>(null);
   const monacoRef = useRef<Monaco | null>(null);
   const inlineCompletionProviderRef = useRef<any>(null);
+
   const currentSuggestionRef = useRef<{
     text: string;
     position: { line: number; column: number };
     id: string;
   } | null>(null);
+
   const isAcceptingSuggestionRef = useRef(false);
   const suggestionAcceptedRef = useRef(false);
-  const suggestionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const suggestionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
   // Generate unique ID for each suggestion
   const generateSuggestionId = () =>
@@ -71,7 +76,6 @@ export const PlaygroundEditor = ({
             suggestionAccepted: suggestionAcceptedRef.current,
           });
 
-          // Don't provide completions if we're currently accepting or have already accepted
           if (
             isAcceptingSuggestionRef.current ||
             suggestionAcceptedRef.current
@@ -80,20 +84,18 @@ export const PlaygroundEditor = ({
             return { items: [] };
           }
 
-          // Only provide suggestion if we have one
           if (!suggestion || !suggestionPosition) {
             console.log("No suggestion or position available");
             return { items: [] };
           }
 
-          // Check if current position matches suggestion position (with some tolerance)
           const currentLine = position.lineNumber;
           const currentColumn = position.column;
 
           const isPositionMatch =
             currentLine === suggestionPosition.line &&
             currentColumn >= suggestionPosition.column &&
-            currentColumn <= suggestionPosition.column + 2; // Small tolerance
+            currentColumn <= suggestionPosition.column + 2;
 
           if (!isPositionMatch) {
             console.log("Position mismatch", {
@@ -104,6 +106,7 @@ export const PlaygroundEditor = ({
           }
 
           const suggestionId = generateSuggestionId();
+
           currentSuggestionRef.current = {
             text: suggestion,
             position: suggestionPosition,
@@ -115,7 +118,6 @@ export const PlaygroundEditor = ({
             suggestion: suggestion.substring(0, 50) + "...",
           });
 
-          // Clean the suggestion text (remove \r characters)
           const cleanSuggestion = suggestion.replace(/\r/g, "");
 
           return {
@@ -132,7 +134,7 @@ export const PlaygroundEditor = ({
                 label: "AI Suggestion",
                 detail: "AI-generated code suggestion",
                 documentation: "Press Tab to accept",
-                sortText: "0000", // High priority
+                sortText: "0000",
                 filterText: "",
                 insertTextRules:
                   monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
@@ -140,8 +142,10 @@ export const PlaygroundEditor = ({
             ],
           };
         },
-        freeInlineCompletions: (completions: any) => {
-          console.log("freeInlineCompletions called");
+
+        // Required by Monaco 0.57.0
+        disposeInlineCompletions: (completions: any, reason: any) => {
+          console.log("disposeInlineCompletions called", reason);
         },
       };
     },
@@ -151,14 +155,15 @@ export const PlaygroundEditor = ({
   // Clear current suggestion
   const clearCurrentSuggestion = useCallback(() => {
     console.log("Clearing current suggestion");
+
     currentSuggestionRef.current = null;
-    suggestionAcceptedRef.current = false;
+
     if (editorRef.current) {
       editorRef.current.trigger("ai", "editor.action.inlineSuggest.hide", null);
     }
   }, []);
 
-  // Accept current suggestion with double-acceptance prevention
+  // Accept current suggestion
   const acceptCurrentSuggestion = useCallback(() => {
     console.log("acceptCurrentSuggestion called", {
       hasEditor: !!editorRef.current,
@@ -177,13 +182,11 @@ export const PlaygroundEditor = ({
       return false;
     }
 
-    // CRITICAL: Prevent double acceptance with immediate flag setting
     if (isAcceptingSuggestionRef.current || suggestionAcceptedRef.current) {
-      console.log("BLOCKED: Already accepting/accepted suggestion, skipping");
+      console.log("BLOCKED: Already accepting/accepted suggestion");
       return false;
     }
 
-    // Set flags IMMEDIATELY to prevent any race conditions
     isAcceptingSuggestionRef.current = true;
     suggestionAcceptedRef.current = true;
 
@@ -192,7 +195,6 @@ export const PlaygroundEditor = ({
     const currentSuggestion = currentSuggestionRef.current;
 
     try {
-      // Clean the suggestion text (remove \r characters)
       const cleanSuggestionText = currentSuggestion.text.replace(/\r/g, "");
 
       console.log(
@@ -200,12 +202,11 @@ export const PlaygroundEditor = ({
         cleanSuggestionText.substring(0, 50) + "...",
       );
 
-      // Get current cursor position to validate
       const currentPosition = editor.getPosition();
       const suggestionPos = currentSuggestion.position;
 
-      // Verify we're still at the suggestion position
       if (
+        !currentPosition ||
         currentPosition.lineNumber !== suggestionPos.line ||
         currentPosition.column < suggestionPos.column ||
         currentPosition.column > suggestionPos.column + 5
@@ -214,7 +215,6 @@ export const PlaygroundEditor = ({
         return false;
       }
 
-      // Insert the suggestion text at the correct position
       const range = new monaco.Range(
         suggestionPos.line,
         suggestionPos.column,
@@ -222,10 +222,9 @@ export const PlaygroundEditor = ({
         suggestionPos.column,
       );
 
-      // Use executeEdits to insert the text
       const success = editor.executeEdits("ai-suggestion-accept", [
         {
-          range: range,
+          range,
           text: cleanSuggestionText,
           forceMoveMarkers: true,
         },
@@ -236,26 +235,25 @@ export const PlaygroundEditor = ({
         return false;
       }
 
-      // Calculate new cursor position
       const lines = cleanSuggestionText.split("\n");
       const endLine = suggestionPos.line + lines.length - 1;
+
       const endColumn =
         lines.length === 1
           ? suggestionPos.column + cleanSuggestionText.length
           : lines[lines.length - 1].length + 1;
 
-      // Move cursor to end of inserted text
-      editor.setPosition({ lineNumber: endLine, column: endColumn });
+      editor.setPosition({
+        lineNumber: endLine,
+        column: endColumn,
+      });
 
       console.log(
         "SUCCESS: Suggestion accepted, new position:",
         `${endLine}:${endColumn}`,
       );
 
-      // Clear the suggestion
       clearCurrentSuggestion();
-
-      // Call the parent's accept handler
       onAcceptSuggestion(editor, monaco);
 
       return true;
@@ -263,28 +261,26 @@ export const PlaygroundEditor = ({
       console.error("Error accepting suggestion:", error);
       return false;
     } finally {
-      // Reset accepting flag immediately
       isAcceptingSuggestionRef.current = false;
-
-      // Keep accepted flag for longer to prevent immediate re-acceptance
-      setTimeout(() => {
-        suggestionAcceptedRef.current = false;
-        console.log("Reset suggestionAcceptedRef flag");
-      }, 1000); // Increased delay to 1 second
     }
   }, [clearCurrentSuggestion, onAcceptSuggestion]);
 
   // Check if there's an active inline suggestion at current position
   const hasActiveSuggestionAtPosition = useCallback(() => {
-    if (!editorRef.current || !currentSuggestionRef.current) return false;
+    if (!editorRef.current || !currentSuggestionRef.current) {
+      return false;
+    }
 
     const position = editorRef.current.getPosition();
-    const suggestion = currentSuggestionRef.current;
+
+    if (!position) return false;
+
+    const activeSuggestion = currentSuggestionRef.current;
 
     return (
-      position.lineNumber === suggestion.position.line &&
-      position.column >= suggestion.position.column &&
-      position.column <= suggestion.position.column + 2
+      position.lineNumber === activeSuggestion.position.line &&
+      position.column >= activeSuggestion.position.column &&
+      position.column <= activeSuggestion.position.column + 2
     );
   }, []);
 
@@ -302,45 +298,48 @@ export const PlaygroundEditor = ({
       suggestionAccepted: suggestionAcceptedRef.current,
     });
 
-    // Don't update if we're in the middle of accepting a suggestion
     if (isAcceptingSuggestionRef.current || suggestionAcceptedRef.current) {
       console.log("Skipping update - currently accepting/accepted suggestion");
       return;
     }
 
-    // Dispose previous provider
     if (inlineCompletionProviderRef.current) {
       inlineCompletionProviderRef.current.dispose();
       inlineCompletionProviderRef.current = null;
     }
 
-    // Clear current suggestion reference
     currentSuggestionRef.current = null;
 
-    // Register new provider if we have a suggestion
+    let triggerTimeout: ReturnType<typeof setTimeout> | null = null;
+
     if (suggestion && suggestionPosition) {
       console.log("Registering new inline completion provider");
 
       const language = getEditorLanguage(activeFile?.fileExtension || "");
+
       const provider = createInlineCompletionProvider(monaco);
 
       inlineCompletionProviderRef.current =
         monaco.languages.registerInlineCompletionsProvider(language, provider);
 
-      // Small delay to ensure editor is ready, then trigger suggestions
-      setTimeout(() => {
+      triggerTimeout = setTimeout(() => {
         if (
           editorRef.current &&
           !isAcceptingSuggestionRef.current &&
           !suggestionAcceptedRef.current
         ) {
           console.log("Triggering inline suggestions");
+
           editor.trigger("ai", "editor.action.inlineSuggest.trigger", null);
         }
       }, 50);
     }
 
     return () => {
+      if (triggerTimeout) {
+        clearTimeout(triggerTimeout);
+      }
+
       if (inlineCompletionProviderRef.current) {
         inlineCompletionProviderRef.current.dispose();
         inlineCompletionProviderRef.current = null;
@@ -356,41 +355,48 @@ export const PlaygroundEditor = ({
   const handleEditorDidMount = (editor: any, monaco: Monaco) => {
     editorRef.current = editor;
     monacoRef.current = monaco;
+
     console.log("Editor instance mounted:", !!editorRef.current);
 
     editor.updateOptions({
       ...defaultEditorOptions,
-      // Enable inline suggestions but with specific settings to prevent conflicts
+
       inlineSuggest: {
         enabled: true,
         mode: "prefix",
         suppressSuggestions: false,
       },
-      // Disable some conflicting suggest features
+
       suggest: {
-        preview: false, // Disable preview to avoid conflicts
+        preview: false,
         showInlineDetails: false,
         insertMode: "replace",
       },
-      // Quick suggestions
+
       quickSuggestions: {
         other: true,
         comments: false,
         strings: false,
       },
-      // Smooth cursor
+
       cursorSmoothCaretAnimation: "on",
     });
 
     configureMonaco(monaco);
 
-    // Keyboard shortcuts
+    // Ctrl + Space
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space, () => {
       console.log("Ctrl+Space pressed, triggering suggestion");
+
+      if (suggestionTimeoutRef.current) {
+        clearTimeout(suggestionTimeoutRef.current);
+        suggestionTimeoutRef.current = null;
+      }
+
       onTriggerSuggestion("completion", editor);
     });
 
-    // CRITICAL: Override Tab key with high priority and prevent default Monaco behavior
+    // Tab key
     editor.addCommand(
       monaco.KeyCode.Tab,
       () => {
@@ -401,96 +407,102 @@ export const PlaygroundEditor = ({
           suggestionAccepted: suggestionAcceptedRef.current,
         });
 
-        // CRITICAL: Block if already processing
         if (isAcceptingSuggestionRef.current) {
-          console.log(
-            "BLOCKED: Already in the process of accepting, ignoring Tab",
-          );
+          console.log("BLOCKED: Already accepting suggestion");
           return;
         }
 
-        // CRITICAL: Block if just accepted
         if (suggestionAcceptedRef.current) {
-          console.log(
-            "BLOCKED: Suggestion was just accepted, using default tab",
-          );
+          console.log("BLOCKED: Suggestion was just accepted");
           editor.trigger("keyboard", "tab", null);
           return;
         }
 
-        // If we have an active suggestion at the current position, try to accept it
         if (currentSuggestionRef.current && hasActiveSuggestionAtPosition()) {
           console.log("ATTEMPTING to accept suggestion with Tab");
+
           const accepted = acceptCurrentSuggestion();
+
           if (accepted) {
-            console.log(
-              "SUCCESS: Suggestion accepted via Tab, preventing default behavior",
-            );
-            return; // CRITICAL: Return here to prevent default tab behavior
+            console.log("SUCCESS: Suggestion accepted via Tab");
+            return;
           }
-          console.log(
-            "FAILED: Suggestion acceptance failed, falling through to default",
-          );
+
+          console.log("FAILED: Suggestion acceptance failed");
         }
 
-        // Default tab behavior (indentation)
         console.log("DEFAULT: Using default tab behavior");
         editor.trigger("keyboard", "tab", null);
       },
-      // CRITICAL: Use specific context to override Monaco's built-in Tab handling
       "editorTextFocus && !editorReadonly && !suggestWidgetVisible",
     );
 
-    // Escape to reject
+    // Escape key
     editor.addCommand(monaco.KeyCode.Escape, () => {
       console.log("Escape pressed");
+
       if (currentSuggestionRef.current) {
         onRejectSuggestion(editor);
         clearCurrentSuggestion();
       }
     });
 
-    // Listen for cursor position changes to hide suggestions when moving away
+    // Cursor position changes
     editor.onDidChangeCursorPosition((e: any) => {
       if (isAcceptingSuggestionRef.current) return;
 
+      // Don't request another suggestion immediately after accepting one
+      if (suggestionAcceptedRef.current) {
+        console.log("Skipping auto-suggestion after acceptance");
+        return;
+      }
+
       const newPosition = e.position;
 
-      // Clear existing suggestion if cursor moved away
       if (currentSuggestionRef.current && !suggestionAcceptedRef.current) {
         const suggestionPos = currentSuggestionRef.current.position;
 
-        // If cursor moved away from suggestion position, clear it
         if (
           newPosition.lineNumber !== suggestionPos.line ||
           newPosition.column < suggestionPos.column ||
           newPosition.column > suggestionPos.column + 10
         ) {
           console.log("Cursor moved away from suggestion, clearing");
+
           clearCurrentSuggestion();
           onRejectSuggestion(editor);
         }
       }
 
-      // Trigger new suggestion if appropriate (simplified)
       if (!currentSuggestionRef.current && !suggestionLoading) {
-        // Clear any existing timeout
         if (suggestionTimeoutRef.current) {
           clearTimeout(suggestionTimeoutRef.current);
         }
 
-        // Trigger suggestion with a delay
         suggestionTimeoutRef.current = setTimeout(() => {
-          onTriggerSuggestion("completion", editor);
+          suggestionTimeoutRef.current = null;
+
+          if (
+            editorRef.current &&
+            !suggestionAcceptedRef.current &&
+            !suggestionLoading
+          ) {
+            onTriggerSuggestion("completion", editor);
+          }
         }, 300);
       }
     });
 
-    // Listen for content changes to detect manual typing over suggestions
+    // Content changes
     editor.onDidChangeModelContent((e: any) => {
       if (isAcceptingSuggestionRef.current) return;
 
-      // If user types while there's a suggestion, clear it (unless it's our insertion)
+      // User has started typing after accepting the previous suggestion
+      if (suggestionAcceptedRef.current) {
+        console.log("User started typing after accepting suggestion");
+        suggestionAcceptedRef.current = false;
+      }
+
       if (
         currentSuggestionRef.current &&
         e.changes.length > 0 &&
@@ -498,7 +510,6 @@ export const PlaygroundEditor = ({
       ) {
         const change = e.changes[0];
 
-        // Check if this is our own suggestion insertion
         if (
           change.text === currentSuggestionRef.current.text ||
           change.text === currentSuggestionRef.current.text.replace(/\r/g, "")
@@ -507,35 +518,39 @@ export const PlaygroundEditor = ({
           return;
         }
 
-        // User typed something else, clear the suggestion
         console.log("User typed while suggestion active, clearing");
         clearCurrentSuggestion();
       }
 
-      // Trigger context-aware suggestions on certain typing patterns
       if (e.changes.length > 0 && !suggestionAcceptedRef.current) {
         const change = e.changes[0];
 
-        // Trigger suggestions after specific characters
         if (
-          change.text === "\n" || // New line
-          change.text === "{" || // Opening brace
-          change.text === "." || // Dot notation
-          change.text === "=" || // Assignment
-          change.text === "(" || // Function call
-          change.text === "," || // Parameter separator
-          change.text === ":" || // Object property
-          change.text === ";" // Statement end
+          change.text === "\n" ||
+          change.text === "{" ||
+          change.text === "." ||
+          change.text === "=" ||
+          change.text === "(" ||
+          change.text === "," ||
+          change.text === ":" ||
+          change.text === ";"
         ) {
-          setTimeout(() => {
+          if (suggestionTimeoutRef.current) {
+            clearTimeout(suggestionTimeoutRef.current);
+          }
+
+          suggestionTimeoutRef.current = setTimeout(() => {
+            suggestionTimeoutRef.current = null;
+
             if (
               editorRef.current &&
               !currentSuggestionRef.current &&
-              !suggestionLoading
+              !suggestionLoading &&
+              !suggestionAcceptedRef.current
             ) {
               onTriggerSuggestion("completion", editor);
             }
-          }, 100); // Small delay to let the change settle
+          }, 300);
         }
       }
     });
@@ -544,11 +559,16 @@ export const PlaygroundEditor = ({
   };
 
   const updateEditorLanguage = () => {
-    if (!activeFile || !monacoRef.current || !editorRef.current) return;
+    if (!activeFile || !monacoRef.current || !editorRef.current) {
+      return;
+    }
+
     const model = editorRef.current.getModel();
+
     if (!model) return;
 
     const language = getEditorLanguage(activeFile.fileExtension || "");
+
     try {
       monacoRef.current.editor.setModelLanguage(model, language);
     } catch (error) {
@@ -561,22 +581,19 @@ export const PlaygroundEditor = ({
   }, [activeFile]);
 
   // Cleanup on unmount
-  // Cleanup on unmount
-useEffect(() => {
-  return () => {
-    if (suggestionTimeoutRef.current) {
-      clearTimeout(suggestionTimeoutRef.current);
-      suggestionTimeoutRef.current = null;
-    }
+  useEffect(() => {
+    return () => {
+      if (suggestionTimeoutRef.current) {
+        clearTimeout(suggestionTimeoutRef.current);
+        suggestionTimeoutRef.current = null;
+      }
 
-    if (inlineCompletionProviderRef.current) {
-      inlineCompletionProviderRef.current.dispose();
-      inlineCompletionProviderRef.current = null;
-    }
-
-    // Monaco removes editor commands when the editor is disposed.
-  };
-}, []);
+      if (inlineCompletionProviderRef.current) {
+        inlineCompletionProviderRef.current.dispose();
+        inlineCompletionProviderRef.current = null;
+      }
+    };
+  }, []);
 
   return (
     <div className="h-full relative">

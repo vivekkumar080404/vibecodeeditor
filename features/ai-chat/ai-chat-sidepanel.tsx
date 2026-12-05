@@ -335,6 +335,20 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Keep the latest terminal error available for Chat and Fix modes.
+  const lastCommandErrorRef = useRef<{
+    command: string;
+    output: string;
+    exitCode: number;
+  } | null>(lastCommandError ?? null);
+
+  if (lastCommandError) {
+    lastCommandErrorRef.current = lastCommandError;
+  }
+  useEffect(() => {
+    console.log("AI PANEL RECEIVED TERMINAL ERROR:", lastCommandError);
+  }, [lastCommandError]);
+
   const scrollToBottom = () => {
     if (messagesEndRef.current) {
       messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
@@ -819,8 +833,24 @@ ${content}`;
         activeFileContent: activeFileContent?.substring(0, 8000),
         language: activeFileLanguage,
         cursorPosition,
-        lastCommandError,
+        lastCommandError: lastCommandErrorRef.current,
       });
+      console.log("AI REQUEST MODE:", chatMode);
+      console.log("AI REQUEST MESSAGE:", contextualMessage);
+      console.log(
+        "TERMINAL ERROR INCLUDED:",
+        contextualMessage.includes("TypeError: x is not a function"),
+      );
+
+      console.log(
+        "TERMINAL ERROR SECTION:",
+        contextualMessage.includes("TERMINAL ERROR")
+          ? contextualMessage.substring(
+              contextualMessage.indexOf("TERMINAL ERROR"),
+              contextualMessage.indexOf("TERMINAL ERROR") + 1500,
+            )
+          : "TERMINAL ERROR NOT FOUND",
+      );
 
       if (attachments.length > 0) {
         contextualMessage += "\n\nAttached files:\n";
