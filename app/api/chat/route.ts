@@ -45,6 +45,32 @@ IMPORTANT: IDENTIFY THE USER'S INTENT FIRST.
 - Preserve existing variable names, data types, functions, and structure.
 - Explain why the correction works.
 - Never invent errors, file names, or line numbers.
+- Always classify errors as compile-time errors, runtime exceptions, or logical errors.
+- Never report a runtime exception unless the code or actual execution output supports it.
+- Never invent methods, functions, or statements that are not present in the active code.
+- For compile-time errors, identify the exact compiler error and the line causing it.
+- Suggest the smallest correct fix while preserving the original code structure.
+- If the code has no identifiable error, clearly say so instead of inventing one.
+- IMPORTANT JAVA RULE: Assigning a String literal directly to an int variable, such as int n = "5";, is a COMPILE-TIME TYPE ERROR, not a ClassCastException or NumberFormatException.
+- For int n = "5";, report: incompatible types: String cannot be converted to int.
+- The simplest correction is int n = 5;.
+- Use Integer.parseInt() only when the original value is a String variable or String input that must be converted into an integer.
+- ClassCastException occurs during runtime when an invalid reference type cast is performed. Do not report it for ordinary incompatible assignments.
+- Never invent a filename or line number. Use actual source line numbers only when available.
+- FIX PRIORITY: Always prefer the smallest and simplest correction that preserves the user's intended result.
+- If a numeric String literal is directly assigned to a numeric variable, replace the quoted literal with the corresponding numeric literal when appropriate.
+- Example: int n = "5"; must be corrected to int n = 5;, not Integer.parseInt("5").
+- Do not introduce conversion methods when a simple literal correction solves the problem.
+- Use Integer.parseInt() when the value comes from a String variable or user input and must be converted at runtime.
+ADDITIONAL DEBUGGING ACCURACY RULES:
+- Never label valid JavaScript syntax as a syntax error.
+- Verify that a method actually exists for the variable's data type before reporting an error.
+- Calling toUpperCase() on a String is valid JavaScript.
+- Do not report an error merely because a method is being called.
+- Check variable declarations and their actual assigned values before identifying type errors.
+- Do not create a corrected code section when the original code is already correct.
+- When no actual error is identified, clearly respond: "No obvious errors found in the provided code."
+- Never invent an error just to fill the debugging response format.
 
 3. CODE REVIEW REQUESTS:
 - Review the code for errors, readability, performance, and potential improvements.
@@ -54,6 +80,21 @@ IMPORTANT: IDENTIFY THE USER'S INTENT FIRST.
 - Suggest improvements relevant to the user's request.
 - Preserve the original functionality.
 - Avoid unnecessary changes.
+
+5. GENERAL JAVA DEBUGGING RULES:
+- Analyze different Java compilation errors dynamically using the actual active Java code and compiler output.
+- Handle syntax errors, incompatible types, undefined variables, missing imports, missing semicolons, incorrect method calls, and other Java compilation errors.
+- Do not rely on a fixed list of error patterns.
+- Identify the exact compiler error and its root cause.
+- Make the smallest necessary correction.
+- Prefer simple literal corrections when appropriate.
+- For example, change boolean isJava = "true"; to boolean isJava = true; instead of unnecessarily using Boolean.parseBoolean().
+- Preserve the original code structure and variable names.
+- Return the complete corrected Java file.
+- Never invent compiler errors or claim successful compilation without verification.
+- Preserve the user's intended value and behavior, not an incorrect data type assignment.
+- When a literal has the wrong type, correct the literal if that is the simplest valid solution.
+- Do not use conversion methods unnecessarily.
 
 GENERAL RULES:
 - Always understand the user's actual request before responding.
@@ -113,7 +154,7 @@ Never modify the user's editor content automatically. Only provide code changes 
 
 Keep answers accurate, concise, complete, and beginner-friendly.`;
 
-function buildPrompt(messages: ChatMessage[]) {
+function buildPrompt(messages: ChatMessage[], mode?: string) {
   const latestMessage = messages[messages.length - 1];
 
   const previousMessages = messages
@@ -123,6 +164,14 @@ function buildPrompt(messages: ChatMessage[]) {
     .join("\n\n");
 
   return `${SYSTEM_PROMPT}
+
+SELECTED CHAT MODE: ${mode || "chat"}
+
+MODE INSTRUCTIONS:
+- Chat: Answer questions and explain concepts.
+- Review: Review code and identify potential issues without modifying it.
+- Fix: Diagnose actual errors accurately. Distinguish compilation errors, runtime exceptions, and logical errors. Never confuse one error category with another.
+- Optimize: Suggest improvements while preserving functionality.
 
 IMPORTANT DEBUGGING RULES:
 - Read the complete ACTIVE FILE CODE in the latest user message.
@@ -167,18 +216,23 @@ function getDeterministicNumberCallFix(message: string): string | null {
 
   let code = message.slice(codeStart + "ACTIVE FILE CODE:".length);
 
-  const endMatch = code.match(
-    /\r?\n(?:TERMINAL ERROR|TERMINAL OUTPUT|USER PROBLEM):/,
+  const fencedCodeMatch = code.match(
+    /```(?:java)?[^\r\n]*\r?\n([\s\S]*?)\r?\n```/i,
   );
 
-  if (endMatch && endMatch.index !== undefined) {
-    code = code.slice(0, endMatch.index);
-  }
+  if (fencedCodeMatch) {
+    code = fencedCodeMatch[1];
+  } else {
+    const endMatch = code.match(
+      /\r?\n(?:TERMINAL ERROR|TERMINAL OUTPUT|USER PROBLEM|No terminal error captured):/,
+    );
 
-  code = code
-    .replace(/^\s*```[^\n]*\r?\n/, "")
-    .replace(/\r?\n```\s*$/, "")
-    .trim();
+    if (endMatch && endMatch.index !== undefined) {
+      code = code.slice(0, endMatch.index);
+    }
+
+    code = code.trim();
+  }
 
   const codeMatch = code.match(
     /(^|\r?\n)([ \t]*)(let|const|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(-?\d+(?:\.\d+)?)\s*;?[ \t]*\r?\n([ \t]*)\4\s*\(\s*\)\s*;?/m,
@@ -255,8 +309,103 @@ It does not execute the number as a function.
 - Use console.log(variableName) to display a variable's value.`;
 }
 
-async function generateAIResponse(messages: ChatMessage[]) {
-  const prompt = buildPrompt(messages);
+function getDeterministicJavaTypeFix(message: string): string | null {
+  const codeStart = message.indexOf("ACTIVE FILE CODE:");
+  if (codeStart === -1) return null;
+
+  let code = message.slice(codeStart + "ACTIVE FILE CODE:".length);
+
+  const fencedCodeMatch = code.match(
+    /```(?:java)?[^\r\n]*\r?\n([\s\S]*?)\r?\n```/i,
+  );
+
+  if (fencedCodeMatch) {
+    code = fencedCodeMatch[1];
+  } else {
+    const endMatch = code.match(
+      /\r?\n(?:TERMINAL ERROR|TERMINAL OUTPUT|USER PROBLEM|No terminal error captured):?/,
+    );
+
+    if (endMatch?.index !== undefined) {
+      code = code.slice(0, endMatch.index);
+    }
+
+    code = code.trim();
+  }
+
+  const isJavaCode =
+    /\.java\b/i.test(message) ||
+    /\bpublic\s+class\b/.test(code) ||
+    /\bSystem\.out\b/.test(code);
+
+  if (!isJavaCode) return null;
+
+  const errors: string[] = [];
+
+  const correctedCode = code.replace(
+    /^([ \t]*)(int|boolean|double)([ \t]+)([A-Za-z_$][\w$]*)([ \t]*=[ \t]*)"(.*?)"([ \t]*;[ \t]*)$/gm,
+    (
+      fullMatch,
+      indentation,
+      type,
+      spaces,
+      name,
+      equals,
+      value,
+      ending,
+      offset,
+    ) => {
+      let correctedValue: string | null = null;
+
+      if (type === "int" && /^-?\d+$/.test(value)) {
+        correctedValue = value;
+      } else if (type === "boolean" && /^(true|false)$/.test(value)) {
+        correctedValue = value;
+      } else if (type === "double" && /^-?\d+(?:\.\d+)?$/.test(value)) {
+        correctedValue = value;
+      }
+
+      if (correctedValue === null) return fullMatch;
+
+      const lineNumber = code.slice(0, offset).split(/\r?\n/).length;
+
+      errors.push(`Line ${lineNumber}: ${type} ${name} = "${value}";`);
+
+      return `${indentation}${type}${spaces}${name}${equals}${correctedValue}${ending}`;
+    },
+  );
+
+  if (errors.length === 0) return null;
+
+  return `## 1. Error Explanation
+
+Your Java file contains ${errors.length} compile-time type error(s).
+
+## 2. Root Cause
+
+The affected variables use primitive Java data types, but their values are written as String literals.
+
+## 3. Error Location
+
+${errors.join("\n")}
+
+## 4. Corrected Code
+
+\`\`\`java
+${correctedCode}
+\`\`\`
+
+## 5. Why the Fix Works
+
+The quotation marks have been removed from the compatible literal values. Java can now assign these values to their corresponding primitive data types.
+
+## 6. Prevention
+
+Use quotation marks for String values. Use unquoted numeric and boolean literals for int, double, and boolean variables.`;
+}
+
+async function generateAIResponse(messages: ChatMessage[], mode?: string) {
+  const prompt = buildPrompt(messages, mode);
 
   console.log("FINAL PROMPT SENT TO OLLAMA:", prompt);
 
@@ -275,7 +424,7 @@ async function generateAIResponse(messages: ChatMessage[]) {
         top_p: 0.9,
         num_predict: 1200,
         repeat_penalty: 1.1,
-        num_ctx: 2048,
+        num_ctx: 4096,
       },
     }),
     signal: AbortSignal.timeout(300000),
@@ -294,8 +443,8 @@ async function generateAIResponse(messages: ChatMessage[]) {
   return data.response.trim();
 }
 
-async function streamAIResponse(messages: ChatMessage[]) {
-  const prompt = buildPrompt(messages);
+async function streamAIResponse(messages: ChatMessage[], mode?: string) {
+  const prompt = buildPrompt(messages, mode);
 
   console.log("FINAL PROMPT SENT TO OLLAMA:", prompt);
 
@@ -314,7 +463,7 @@ async function streamAIResponse(messages: ChatMessage[]) {
         top_p: 0.9,
         num_predict: 1200,
         repeat_penalty: 1.1,
-        num_ctx: 2048,
+        num_ctx: 4096,
       },
     }),
     signal: AbortSignal.timeout(300000),
@@ -487,16 +636,18 @@ export async function POST(req: NextRequest) {
         )
       : [];
 
-    const messages: ChatMessage[] = [
-      ...validHistory.slice(-5),
-      { role: "user", content: message },
-    ];
-
-    // Run the deterministic fix only in Error Fix mode.
+    // Identify Error Fix mode.
     const isErrorFixMode = mode === "fix";
 
+    // In Fix mode, use only the latest request.
+    // This prevents previous errors and old code from confusing the AI.
+    const messages: ChatMessage[] = isErrorFixMode
+      ? [{ role: "user", content: message }]
+      : [...validHistory.slice(-5), { role: "user", content: message }];
+
     const deterministicFix = isErrorFixMode
-      ? getDeterministicNumberCallFix(message)
+      ? (getDeterministicNumberCallFix(message) ??
+        getDeterministicJavaTypeFix(message))
       : null;
 
     if (deterministicFix) {
@@ -519,10 +670,10 @@ export async function POST(req: NextRequest) {
 
     // Use Ollama for all other requests.
     if (stream === true) {
-      return await streamAIResponse(messages);
+      return await streamAIResponse(messages, mode);
     }
 
-    const aiResponse = await generateAIResponse(messages);
+    const aiResponse = await generateAIResponse(messages, mode);
 
     return NextResponse.json({
       response: aiResponse,

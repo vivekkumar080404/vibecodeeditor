@@ -50,6 +50,8 @@ export const PlaygroundEditor = ({
   const suggestionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const suggestionLoadingRef = useRef(suggestionLoading);
+  suggestionLoadingRef.current = suggestionLoading;
 
   // Generate unique ID for each suggestion
   const generateSuggestionId = () =>
@@ -357,6 +359,7 @@ export const PlaygroundEditor = ({
     monacoRef.current = monaco;
 
     console.log("Editor instance mounted:", !!editorRef.current);
+    console.log("ACTIVE FILE DETAILS:", activeFile);
 
     editor.updateOptions({
       ...defaultEditorOptions,
@@ -473,24 +476,6 @@ export const PlaygroundEditor = ({
           onRejectSuggestion(editor);
         }
       }
-
-      if (!currentSuggestionRef.current && !suggestionLoading) {
-        if (suggestionTimeoutRef.current) {
-          clearTimeout(suggestionTimeoutRef.current);
-        }
-
-        suggestionTimeoutRef.current = setTimeout(() => {
-          suggestionTimeoutRef.current = null;
-
-          if (
-            editorRef.current &&
-            !suggestionAcceptedRef.current &&
-            !suggestionLoading
-          ) {
-            onTriggerSuggestion("completion", editor);
-          }
-        }, 300);
-      }
     });
 
     // Content changes
@@ -525,16 +510,17 @@ export const PlaygroundEditor = ({
       if (e.changes.length > 0 && !suggestionAcceptedRef.current) {
         const change = e.changes[0];
 
-        if (
-          change.text === "\n" ||
-          change.text === "{" ||
+        const shouldTriggerSuggestion =
           change.text === "." ||
           change.text === "=" ||
           change.text === "(" ||
           change.text === "," ||
           change.text === ":" ||
-          change.text === ";"
-        ) {
+          change.text === ";" ||
+          change.text === "{" ||
+          change.text === "\n";
+
+        if (shouldTriggerSuggestion) {
           if (suggestionTimeoutRef.current) {
             clearTimeout(suggestionTimeoutRef.current);
           }
@@ -545,7 +531,7 @@ export const PlaygroundEditor = ({
             if (
               editorRef.current &&
               !currentSuggestionRef.current &&
-              !suggestionLoading &&
+              !suggestionLoadingRef.current &&
               !suggestionAcceptedRef.current
             ) {
               onTriggerSuggestion("completion", editor);

@@ -25,6 +25,15 @@ interface WebContainerPreviewProps {
   forceResetup?: boolean; // Optional prop to force re-setup
 }
 
+interface SetupStatus {
+  started: boolean;
+  completed: boolean;
+  previewUrl: string;
+  promise: Promise<string> | null;
+}
+
+const setupStatusByInstance = new WeakMap<WebContainer, SetupStatus>();
+
 const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   templateData,
   templateType,
@@ -72,211 +81,211 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   }, [forceResetup]);
 
   useEffect(() => {
-    async function setupContainer() {
-      // Don't run setup if it's already complete or in progress
-      if (!instance || isSetupComplete || isSetupInProgress) return;
+    if (!instance) return;
 
-      try {
-        setIsSetupInProgress(true);
-        setSetupError(null);
+    let status = setupStatusByInstance.get(instance);
 
-        // Check if server is already running by testing if files are already mounted
-        try {
-          const packageJsonExists = await instance.fs.readFile(
-            "package.json",
-            "utf8",
-          );
-          if (packageJsonExists) {
-            // Files are already mounted, just reconnect to existing server
-            if (terminalRef.current?.writeToTerminal) {
-              terminalRef.current.writeToTerminal(
-                "🔄 Reconnecting to existing WebContainer session...\r\n",
-              );
-            }
+    if (!status) {
+      status = {
+        started: false,
+        completed: false,
+        previewUrl: "",
+        promise: null,
+      };
 
-            // Check if server is already running
-            instance.on("server-ready", (port: number, url: string) => {
-              console.log(`Reconnected to server on port ${port} at ${url}`);
-              if (terminalRef.current?.writeToTerminal) {
-                terminalRef.current.writeToTerminal(
-                  `🌐 Reconnected to server at ${url}\r\n`,
-                );
-              }
-              setPreviewUrl(url);
-              setLoadingState((prev) => ({
-                ...prev,
-                starting: false,
-                ready: true,
-              }));
-              setIsSetupComplete(true);
-              setIsSetupInProgress(false);
-            });
+      setupStatusByInstance.set(instance, status);
+    }
 
-            setCurrentStep(4);
-            setLoadingState((prev) => ({ ...prev, starting: true }));
-            return;
-          }
-        } catch (e) {
-          // Files don't exist, proceed with normal setup
-        }
+    const runSetup = async (): Promise<string> => {
+      setIsSetupInProgress(true);
+      setSetupError(null);
 
-        // Step 1: Transform data
-        setLoadingState((prev) => ({ ...prev, transforming: true }));
-        setCurrentStep(1);
+      // Step 1: Transform template data
+      setLoadingState((prev) => ({ ...prev, transforming: true }));
+      setCurrentStep(1);
 
-        // Write to terminal
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(
-            "🔄 Transforming template data...\r\n",
-          );
-        }
+      terminalRef.current?.writeToTerminal(
+        "🔄 Transforming template data...\r\n",
+      );
 
-        // @ts-ignore
-        const files = transformToWebContainerFormat(templateData);
+      const files = transformToWebContainerFormat(templateData);
 
-        setLoadingState((prev) => ({
-          ...prev,
-          transforming: false,
-          mounting: true,
-        }));
-        setCurrentStep(2);
+      // Step 2: Mount files
+      setLoadingState((prev) => ({
+        ...prev,
+        transforming: false,
+        mounting: true,
+      }));
+      setCurrentStep(2);
 
-        // Step 2: Mount files
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(
-            "📁 Mounting files to WebContainer...\r\n",
-          );
-        }
+      terminalRef.current?.writeToTerminal(
+        "📁 Mounting files to WebContainer...\r\n",
+      );
 
-        await instance.mount(files);
+      await instance.mount(files);
 
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(
-            "✅ Files mounted successfully\r\n",
-          );
-        }
+      terminalRef.current?.writeToTerminal("✅ Files mounted successfully\r\n");
 
-        // Java projects do not need Node.js setup
-        if (templateType === "JAVA") {
-          if (terminalRef.current?.writeToTerminal) {
-            terminalRef.current.writeToTerminal(
-              "☕ Java project files loaded successfully.\r\n",
-            );
-            terminalRef.current.writeToTerminal(
-              "Java compiler service is required to run Java programs.\r\n",
-            );
-          }
-
-          setLoadingState({
-            transforming: false,
-            mounting: false,
-            installing: false,
-            starting: false,
-            ready: true,
-          });
-
-          setCurrentStep(2);
-          setIsSetupComplete(true);
-          setIsSetupInProgress(false);
-          return;
-        }
-
-        setLoadingState((prev) => ({
-          ...prev,
-          mounting: false,
-          installing: true,
-        }));
-        setCurrentStep(3);
-
-        // Step 3: Install dependencies
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(
-            "📦 Installing dependencies...\r\n",
-          );
-        }
-
-        const installProcess = await instance.spawn("npm", ["install"]);
-
-        // Stream install output to terminal
-        installProcess.output.pipeTo(
-          new WritableStream({
-            write(data) {
-              // Write directly to terminal
-              if (terminalRef.current?.writeToTerminal) {
-                terminalRef.current.writeToTerminal(data);
-              }
-            },
-          }),
+      // Java projects do not need npm setup
+      if (templateType === "JAVA") {
+        terminalRef.current?.writeToTerminal(
+          "☕ Java project files loaded successfully.\r\n",
         );
 
-        const installExitCode = await installProcess.exit;
+        terminalRef.current?.writeToTerminal(
+          "Java compiler service is required to run Java programs.\r\n",
+        );
 
-        if (installExitCode !== 0) {
-          throw new Error(
-            `Failed to install dependencies. Exit code: ${installExitCode}`,
-          );
-        }
-
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(
-            "✅ Dependencies installed successfully\r\n",
-          );
-        }
-
-        setLoadingState((prev) => ({
-          ...prev,
+        setLoadingState({
+          transforming: false,
+          mounting: false,
           installing: false,
-          starting: true,
-        }));
-        setCurrentStep(4);
-
-        // Step 4: Start the server
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(
-            "🚀 Starting development server...\r\n",
-          );
-        }
-
-        const startProcess = await instance.spawn("npm", ["run", "start"]);
-
-        // Listen for server ready event
-        instance.on("server-ready", (port: number, url: string) => {
-          console.log(`Server ready on port ${port} at ${url}`);
-          if (terminalRef.current?.writeToTerminal) {
-            terminalRef.current.writeToTerminal(
-              `🌐 Server ready at ${url}\r\n`,
-            );
-          }
-          setPreviewUrl(url);
-          setLoadingState((prev) => ({
-            ...prev,
-            starting: false,
-            ready: true,
-          }));
-          setIsSetupComplete(true);
-          setIsSetupInProgress(false);
+          starting: false,
+          ready: true,
         });
 
-        // Handle start process output - stream to terminal
-        startProcess.output.pipeTo(
-          new WritableStream({
-            write(data) {
-              if (terminalRef.current?.writeToTerminal) {
-                terminalRef.current.writeToTerminal(data);
-              }
-            },
-          }),
+        setCurrentStep(2);
+        return "";
+      }
+
+      // Step 3: Install dependencies
+      setLoadingState((prev) => ({
+        ...prev,
+        mounting: false,
+        installing: true,
+      }));
+      setCurrentStep(3);
+
+      terminalRef.current?.writeToTerminal("📦 Installing dependencies...\r\n");
+
+      const installProcess = await instance.spawn("npm", ["install"]);
+
+      installProcess.output.pipeTo(
+        new WritableStream({
+          write(data) {
+            terminalRef.current?.writeToTerminal(data);
+          },
+        }),
+      );
+
+      const installExitCode = await installProcess.exit;
+
+      if (installExitCode !== 0) {
+        throw new Error(
+          `Failed to install dependencies. Exit code: ${installExitCode}`,
         );
+      }
+
+      terminalRef.current?.writeToTerminal(
+        "✅ Dependencies installed successfully\r\n",
+      );
+
+      // Step 4: Start development server
+      setLoadingState((prev) => ({
+        ...prev,
+        installing: false,
+        starting: true,
+      }));
+      setCurrentStep(4);
+
+      terminalRef.current?.writeToTerminal(
+        "🚀 Starting development server...\r\n",
+      );
+
+      const url = await new Promise<string>((resolve, reject) => {
+        let settled = false;
+
+        instance.on("server-ready", (port: number, url: string) => {
+          if (settled) return;
+
+          settled = true;
+          console.log(`Server ready on port ${port} at ${url}`);
+
+          terminalRef.current?.writeToTerminal(`🌐 Server ready at ${url}\r\n`);
+
+          resolve(url);
+        });
+
+        const startServer = async () => {
+          const startProcess = await instance.spawn("npm", ["run", "start"]);
+
+          startProcess.output.pipeTo(
+            new WritableStream({
+              write(data) {
+                terminalRef.current?.writeToTerminal(data);
+              },
+            }),
+          );
+
+          startProcess.exit.then((exitCode) => {
+            if (!settled && exitCode !== 0) {
+              settled = true;
+              reject(
+                new Error(`Development server exited with code ${exitCode}`),
+              );
+            }
+          });
+        };
+
+        startServer().catch((err) => {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        });
+      });
+
+      return url;
+    };
+
+    const setupContainer = async () => {
+      if (status.completed) {
+        setPreviewUrl(status.previewUrl);
+        setIsSetupComplete(true);
+        setIsSetupInProgress(false);
+        return;
+      }
+
+      try {
+        if (!status.promise) {
+          status.started = true;
+
+          status.promise = runSetup().catch((err) => {
+            status.started = false;
+            status.completed = false;
+            status.previewUrl = "";
+            status.promise = null;
+            throw err;
+          });
+        }
+
+        const url = await status.promise;
+
+        status.previewUrl = url;
+        status.completed = true;
+        status.started = false;
+
+        setPreviewUrl(url);
+        setIsSetupComplete(true);
+        setIsSetupInProgress(false);
+
+        setLoadingState({
+          transforming: false,
+          mounting: false,
+          installing: false,
+          starting: false,
+          ready: true,
+        });
       } catch (err) {
         console.error("Error setting up container:", err);
+
         const errorMessage = err instanceof Error ? err.message : String(err);
 
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(`❌ Error: ${errorMessage}\r\n`);
-        }
+        terminalRef.current?.writeToTerminal(`❌ Error: ${errorMessage}\r\n`);
 
         setSetupError(errorMessage);
         setIsSetupInProgress(false);
+
         setLoadingState({
           transforming: false,
           mounting: false,
@@ -285,16 +294,10 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
           ready: false,
         });
       }
-    }
+    };
 
     setupContainer();
-  }, [
-    instance,
-    templateData,
-    templateType,
-    isSetupComplete,
-    isSetupInProgress,
-  ]);
+  }, [instance, templateData, templateType]);
 
   // Cleanup function to prevent memory leaks
   useEffect(() => {

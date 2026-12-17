@@ -340,13 +340,15 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
     command: string;
     output: string;
     exitCode: number;
+    fileName?: string;
+    lineNumber?: number;
+    columnNumber?: number;
   } | null>(lastCommandError ?? null);
 
-  if (lastCommandError) {
-    lastCommandErrorRef.current = lastCommandError;
-  }
   useEffect(() => {
-    console.log("AI PANEL RECEIVED TERMINAL ERROR:", lastCommandError);
+    lastCommandErrorRef.current = lastCommandError ?? null;
+
+    console.log("AI PANEL RECEIVED TERMINAL ERROR:", lastCommandError ?? null);
   }, [lastCommandError]);
 
   const scrollToBottom = () => {
@@ -680,6 +682,9 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
         command: string;
         output: string;
         exitCode: number;
+        fileName?: string;
+        lineNumber?: number;
+        columnNumber?: number;
       } | null;
     },
   ) => {
@@ -689,6 +694,9 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
 TERMINAL ERROR:
 Command: ${context.lastCommandError.command}
 Exit Code: ${context.lastCommandError.exitCode}
+File: ${context.lastCommandError.fileName || "Not identified"}
+Line: ${context.lastCommandError.lineNumber ?? "Not identified"}
+Column: ${context.lastCommandError.columnNumber ?? "Not identified"}
 
 Actual Terminal Output:
 ${context.lastCommandError.output}
@@ -767,6 +775,10 @@ Explain how to avoid this problem in the future.
 
 IMPORTANT:
 - Analyze the actual active file, not an imaginary example.
+- If terminal error information is available, use it to identify the error.
+- Prioritize the terminal-reported filename and line number when available.
+- Compare the terminal error with the actual active file code.
+- Do not invent an error location if it is not available.
 - If no error exists, say so honestly.
 - If the code is incomplete, explain what is missing.
 - Do not return a generic greeting.

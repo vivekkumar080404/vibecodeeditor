@@ -1,5 +1,7 @@
-
 import { NextRequest, NextResponse } from "next/server";
+import dns from "node:dns";
+
+dns.setServers(["8.8.8.8", "8.8.4.4"]);
 
 export async function POST(request: NextRequest) {
   try {
@@ -8,7 +10,7 @@ export async function POST(request: NextRequest) {
     if (!apiKey) {
       return NextResponse.json(
         { error: "OnlineCompiler API key is missing." },
-        { status: 500 }
+        { status: 500 },
       );
     }
 
@@ -17,7 +19,7 @@ export async function POST(request: NextRequest) {
     if (typeof code !== "string" || !code.trim()) {
       return NextResponse.json(
         { error: "Java code is required." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -34,15 +36,19 @@ export async function POST(request: NextRequest) {
           code,
           input,
         }),
-      }
+      },
     );
 
     const result = await response.json();
+    console.log(
+  "ONLINE COMPILER RESULT:",
+  JSON.stringify(result, null, 2),
+);
 
     if (!response.ok) {
       return NextResponse.json(
         { error: result.error || "Java execution failed." },
-        { status: response.status }
+        { status: response.status },
       );
     }
 
@@ -50,9 +56,15 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error("Java execution error:", error);
 
+    const message = error instanceof Error ? error.message : "Unknown error";
+
     return NextResponse.json(
-      { error: "Unable to execute Java program." },
-      { status: 500 }
+      {
+        error: message,
+        output: message,
+        exit_code: 1,
+      },
+      { status: 200 },
     );
   }
 }

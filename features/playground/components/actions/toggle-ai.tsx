@@ -52,6 +52,9 @@ interface ToggleAIProps {
     command: string;
     output: string;
     exitCode: number;
+    fileName?: string;
+    lineNumber?: number;
+    columnNumber?: number;
   } | null;
 }
 

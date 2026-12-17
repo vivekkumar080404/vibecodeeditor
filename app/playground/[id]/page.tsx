@@ -77,11 +77,21 @@ const Page = () => {
     command: string;
     output: string;
     exitCode: number;
+    fileName?: string;
+    lineNumber?: number;
+    columnNumber?: number;
   } | null>(null);
 
   // Stable callback: prevents terminal reinitialization when an error is captured.
   const handleTerminalCommandError = useCallback(
-    (result: { command: string; output: string; exitCode: number }) => {
+    (result: {
+      command: string;
+      output: string;
+      exitCode: number;
+      fileName?: string;
+      lineNumber?: number;
+      columnNumber?: number;
+    }) => {
       console.log("CAPTURED COMMAND:", result.command);
       console.log("CAPTURED OUTPUT:", result.output);
       console.log("CAPTURED EXIT CODE:", result.exitCode);
@@ -247,22 +257,25 @@ const Page = () => {
       const result = await response.json();
 
       // Check actual API response in browser console
-      console.log("JAVA API RESPONSE:", result);
+      console.log("JAVA API RESPONSE:", JSON.stringify(result, null, 2));
 
       if (!response.ok) {
         throw new Error(result.error || "Java execution failed.");
       }
 
       const output =
-        result.output ??
-        result.stdout ??
-        result.stderr ??
-        result.error ??
+        result.output ||
+        result.stdout ||
+        result.stderr ||
+        result.error ||
         "Program executed, but no output was returned.";
 
-      setJavaOutput(
-        typeof output === "string" ? output : JSON.stringify(output, null, 2),
-      );
+      const finalOutput =
+        typeof output === "string" ? output : JSON.stringify(output, null, 2);
+
+      console.log("JAVA OUTPUT TO DISPLAY:", finalOutput);
+
+      setJavaOutput(finalOutput);
 
       if (result.exit_code === 0) {
         toast.success("Java program executed successfully.");
@@ -714,7 +727,13 @@ const Page = () => {
                           aiSuggestion.rejectSuggestion(editor)
                         }
                         onTriggerSuggestion={(type, editor) =>
-                          aiSuggestion.fetchSuggestion(type, editor)
+                          aiSuggestion.fetchSuggestion(
+                            type,
+                            editor,
+                            activeFile
+                              ? `${activeFile.filename}.${activeFile.fileExtension}`
+                              : "unknown",
+                          )
                         }
                       />
                     </ResizablePanel>

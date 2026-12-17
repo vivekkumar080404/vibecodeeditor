@@ -28,6 +28,9 @@ interface TerminalProps {
     command: string;
     output: string;
     exitCode: number;
+    fileName?: string;
+    lineNumber?: number;
+    columnNumber?: number;
   }) => void;
 }
 
@@ -208,6 +211,80 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
 
           // Capture actual command output while displaying it.
           let commandOutput = "";
+          let errorSummaryShown = false;
+
+          const appendErrorDetails = (rawOutput: string) => {
+            if (errorSummaryShown) return;
+
+            // Remove ANSI color codes before parsing.
+            const cleanOutput = rawOutput.replace(/\u001b\[[0-9;]*m/g, "");
+
+            // Check whether the output contains a JavaScript/TypeScript error.
+            const hasError =
+              /(?:ReferenceError|TypeError|SyntaxError|RangeError|URIError|EvalError|Error):/i.test(
+                cleanOutput,
+              );
+
+            if (!hasError) return;
+
+            // Find the project file location from the stack trace.
+            const locationMatches = [
+              ...cleanOutput.matchAll(
+                /(?:file:\/\/\/home\/[^/\s]+\/)?(?:\/home\/[^/\s]+\/)?((?:src\/)?[^/\s():]+\.(?:js|jsx|ts|tsx|mjs|cjs))(?:#cjs)?(?::(\d+))(?::(\d+))?/g,
+              ),
+            ];
+
+            if (locationMatches.length === 0) return;
+
+            const errorMatch = locationMatches[0];
+
+            const fileName = errorMatch[1];
+            const lineNumber = Number(errorMatch[2]);
+            const columnNumber = errorMatch[3]
+              ? Number(errorMatch[3])
+              : undefined;
+
+            const message =
+              cleanOutput
+                .split(/\r?\n/)
+                .find((line) =>
+                  /(?:ReferenceError|TypeError|SyntaxError|RangeError|URIError|EvalError|Error):/i.test(
+                    line,
+                  ),
+                )
+                ?.trim() || "Command execution failed";
+
+            errorSummaryShown = true;
+
+            console.log("TERMINAL ERROR DATA:", {
+              command,
+              output: cleanOutput,
+              fileName,
+              lineNumber,
+              columnNumber,
+            });
+
+            onCommandError?.({
+              command,
+              output: cleanOutput,
+              exitCode: 1,
+              fileName,
+              lineNumber,
+              columnNumber,
+            });
+
+            // Append details without removing the original error.
+            term.current?.writeln("");
+            term.current?.writeln("❌ ERROR DETAILS");
+            term.current?.writeln(`File: ${fileName}`);
+            term.current?.writeln(`Line: ${lineNumber}`);
+
+            if (columnNumber !== undefined) {
+              term.current?.writeln(`Column: ${columnNumber}`);
+            }
+
+            term.current?.writeln(`Message: ${message}`);
+          };
 
           const outputPromise = process.output.pipeTo(
             new WritableStream({
@@ -217,6 +294,9 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
                 if (term.current) {
                   term.current.write(data);
                 }
+
+                // Check errors even while a development server is running.
+                appendErrorDetails(commandOutput.slice(-12000));
               },
             }),
           );
@@ -227,13 +307,9 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
 
           currentProcess.current = null;
 
-          // Send failed command details to the parent component.
-          if (exitCode !== 0 && exitCode !== 130) {
-            onCommandError?.({
-              command,
-              output: commandOutput.slice(-12000),
-              exitCode,
-            });
+          // Handle failed commands if the streaming output did not detect the error.
+          if (exitCode !== 0 && exitCode !== 130 && !errorSummaryShown) {
+            appendErrorDetails(commandOutput.slice(-12000));
           }
 
           writePrompt();

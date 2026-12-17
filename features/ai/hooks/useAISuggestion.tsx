@@ -10,7 +10,11 @@ interface AISuggestionsState {
 
 interface UseAISuggestionsReturn extends AISuggestionsState {
   toggleEnabled: () => void;
-  fetchSuggestion: (type: string, editor: any) => Promise<void>;
+  fetchSuggestion: (
+    type: string,
+    editor: any,
+    fileName?: string,
+  ) => Promise<void>;
   acceptSuggestion: (editor: any, monaco: any) => void;
   rejectSuggestion: (editor: any) => void;
   clearSuggestion: (editor: any) => void;
@@ -50,13 +54,31 @@ export const useAISuggestions = (): UseAISuggestionsReturn => {
   }, []);
 
   const fetchSuggestion = useCallback(
-    async (type: string, editor: any) => {
+    async (type: string, editor: any, fileName?: string) => {
       if (!state.isEnabled || !editor) return;
 
       const model = editor.getModel();
       const cursorPosition = editor.getPosition();
 
       if (!model || !cursorPosition) return;
+
+      // Do not request AI suggestions for an empty file
+      const fileContent = model.getValue();
+
+      if (!fileContent.trim()) {
+        abortControllerRef.current?.abort();
+        requestIdRef.current++;
+        activeRequestKeyRef.current = null;
+
+        setState((prev) => ({
+          ...prev,
+          suggestion: null,
+          position: null,
+          isLoading: false,
+        }));
+
+        return;
+      }
 
       // Prevent duplicate requests for the same editor content and cursor position
       const requestKey = `${model.getVersionId()}-${cursorPosition.lineNumber}-${cursorPosition.column}`;
@@ -90,11 +112,11 @@ export const useAISuggestions = (): UseAISuggestionsReturn => {
 
       try {
         const payload = {
-          fileContent: model.getValue(),
+          fileContent: fileContent,
           cursorLine: line,
           cursorColumn: column,
           suggestionType: type,
-          fileName: model.uri.path,
+          fileName: fileName || "unknown",
         };
 
         const response = await fetch("/api/code-suggestion", {
